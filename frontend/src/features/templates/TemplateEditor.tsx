@@ -28,6 +28,7 @@ type EditorStartingPoint = {
 };
 
 const NO_KEY_PROBLEMS = new Map<string, never>();
+const NO_FIELD_IDS = new Set<string>();
 
 const describeSource = (source: EditorSource): EditorStartingPoint => {
   if (source.kind === 'draft') {
@@ -118,6 +119,9 @@ export const TemplateEditor = ({ source }: { source: EditorSource }) => {
         <FieldEditorPanel
           fields={editor.fields}
           keyProblems={hasTriedSaving ? validation.keyProblems : NO_KEY_PROBLEMS}
+          digitLengthProblemFieldIds={
+            hasTriedSaving ? validation.digitLengthProblemFieldIds : NO_FIELD_IDS
+          }
           selectedFieldId={editor.selectedFieldId}
           addedFieldId={editor.addedFieldId}
           pages={pages}

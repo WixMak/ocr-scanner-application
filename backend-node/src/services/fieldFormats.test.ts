@@ -1,0 +1,110 @@
+import dayjs from 'dayjs';
+import { checkFieldFormat } from './fieldFormats.js';
+
+const TODAY = dayjs('2026-12-02');
+const hkidField = { fieldType: 'text', format: { kind: 'hkid' } } as const;
+const digitsField = { fieldType: 'text', format: { kind: 'digits' } } as const;
+const recentDateField = { fieldType: 'date', format: { kind: 'recentDate' } } as const;
+const dateField = { fieldType: 'date' } as const;
+
+describe('checkFieldFormat', () => {
+  it('leaves a blank value alone, as it is already sent for review', () => {
+    expect(checkFieldFormat('', hkidField, TODAY)).toEqual({ value: '' });
+  });
+
+  it('leaves a value without a format, outside a date field, as it was read', () => {
+    expect(checkFieldFormat(' 9123 4567 ', { fieldType: 'number' }, TODAY)).toEqual({
+      value: ' 9123 4567 ',
+    });
+  });
+
+  describe('HKID', () => {
+    it.each([
+      ['A123456(3)', 'A123456(3)'],
+      ['a 123456 3', 'A123456(3)'],
+      ['N369900(3)', 'N369900(3)'],
+      ['AB987654(3)', 'AB987654(3)'],
+      ['A123458(A)', 'A123458(A)'],
+      ['A123452(0)', 'A123452(0)'],
+    ])('accepts %s with a valid check digit, written as %s', (read, tidied) => {
+      expect(checkFieldFormat(read, hkidField, TODAY)).toEqual({ value: tidied });
+    });
+
+    it.each([
+      ['a misread digit', 'N3699063'],
+      ['a wrong check digit', 'A123456(4)'],
+      ['a value that is not an HKID', '1234567890'],
+      ['too few digits', 'A12345(6)'],
+    ])('flags %s, keeping the value as read', (_problem, read) => {
+      expect(checkFieldFormat(read, hkidField, TODAY)).toEqual({
+        value: read,
+        problem: 'invalidHkid',
+      });
+    });
+  });
+
+  describe('digits', () => {
+    it('removes spaces from digits', () => {
+      expect(checkFieldFormat('9123 4567', digitsField, TODAY)).toEqual({ value: '91234567' });
+    });
+
+    it.each(['93+42603', '6 1x', '12-34'])('flags %s, which holds more than digits', (read) => {
+      expect(checkFieldFormat(read, digitsField, TODAY).problem).toBe('notDigits');
+    });
+
+    it('checks the number of digits against the lengths given', () => {
+      const bankNoField = {
+        fieldType: 'number',
+        format: { kind: 'digits', minLength: 3, maxLength: 3 },
+      } as const;
+
+      expect(checkFieldFormat('024', bankNoField, TODAY)).toEqual({ value: '024' });
+      expect(checkFieldFormat('02', bankNoField, TODAY)).toEqual({
+        value: '02',
+        problem: 'tooFewDigits',
+      });
+      expect(checkFieldFormat('0244', bankNoField, TODAY)).toEqual({
+        value: '0244',
+        problem: 'tooManyDigits',
+      });
+    });
+  });
+
+  describe('dates', () => {
+    it.each(['29/10/2026', '1-2-2026', '01.02.2026', '29 / 10 / 2026'])(
+      'accepts %s as a real date, keeping it as read',
+      (read) => {
+        expect(checkFieldFormat(read, dateField, TODAY)).toEqual({ value: read });
+      },
+    );
+
+    it.each(['30/02/2026', '29/13/2026', '2911012026', '2026-10-29', 'yesterday'])(
+      'flags %s in any date field, as it is not a real day, month and year',
+      (read) => {
+        expect(checkFieldFormat(read, dateField, TODAY)).toEqual({
+          value: read,
+          problem: 'invalidDate',
+        });
+      },
+    );
+
+    it('accepts any real date in a date field without the recent date format', () => {
+      expect(checkFieldFormat('19/11/2020', dateField, TODAY)).toEqual({ value: '19/11/2020' });
+    });
+
+    it.each([
+      ['today', '02/12/2026'],
+      ['exactly six months ago', '02/06/2026'],
+    ])('accepts a recent date signed %s', (_when, read) => {
+      expect(checkFieldFormat(read, recentDateField, TODAY)).toEqual({ value: read });
+    });
+
+    it.each([
+      ['in the future', '03/12/2026', 'futureDate'],
+      ['more than six months ago', '01/06/2026', 'oldDate'],
+      ['years ago, as when 2026 is misread as 2020', '19/11/2020', 'oldDate'],
+    ])('flags a recent date %s', (_when, read, problem) => {
+      expect(checkFieldFormat(read, recentDateField, TODAY)).toEqual({ value: read, problem });
+    });
+  });
+});

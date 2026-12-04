@@ -55,9 +55,27 @@
   },
   "field": {
     "key": "JSON 键名",
-    "keyHint": "只能使用小写字母、数字和下划线，并以字母开头。",
+    "keyHint": "只能使用字母、数字和下划线，并以小写字母开头，例如 fullName。",
     "label": "标签",
     "type": "类型",
+    "format": "格式",
+    "formats": {
+      "none": "无",
+      "hkid": "香港身份证号码",
+      "digits": "数字",
+      "recentDate": "近期日期",
+      "followsChoice": "跟随“{{choice}}”"
+    },
+    "formatHints": {
+      "none": "不检查此值。",
+      "hkid": "必须是有效的香港身份证号码，例如 A123456(3)。会去除空格并将字母转为大写。",
+      "digits": "只能包含数字，空格会被去除。长度留空表示不限。",
+      "recentDate": "必须是有效的 DD/MM/YYYY 日期，不能是未来日期，且不超过 6 个月。",
+      "followsChoice": "请在下方为每个选项设定格式。若勾选的选项未设格式，或未勾选、勾选了多个选项，则不检查此值。"
+    },
+    "minDigits": "最少位数",
+    "maxDigits": "最多位数",
+    "optionFormat": "勾选“{{option}}”时的格式",
     "position": "位置和大小（像素）",
     "box": {
       "x": "左",
@@ -78,7 +96,7 @@
     "nameRequired": "请输入模板名称。",
     "key": {
       "required": "请输入 JSON 键名。",
-      "invalid": "只能使用小写字母、数字和下划线，并以字母开头。",
+      "invalid": "只能使用字母、数字和下划线，并以小写字母开头，例如 fullName。",
       "duplicate": "其他字段已使用此键名。"
     },
     "summaryKey": {
@@ -86,6 +104,8 @@
       "invalid": "{{name}}：JSON 键名包含不允许的字符。",
       "duplicate": "{{name}}：JSON 键名与其他字段重复。"
     },
-    "unnamedField": "未命名字段"
+    "summaryDigitLengths": "{{name}}：最少位数大于最多位数。",
+    "unnamedField": "未命名字段",
+    "digitLengths": "最少位数不能大于最多位数。"
   }
 }

@@ -10,6 +10,7 @@ import type { FieldEditorActions } from './useFieldEditor';
 type FieldEditorPanelProps = {
   fields: TemplateField[];
   keyProblems: ReadonlyMap<string, FieldKeyProblem>;
+  digitLengthProblemFieldIds: ReadonlySet<string>;
   selectedFieldId: string | null;
   addedFieldId: string | null;
   pages: PageSize[];
@@ -19,6 +20,7 @@ type FieldEditorPanelProps = {
 export const FieldEditorPanel = ({
   fields,
   keyProblems,
+  digitLengthProblemFieldIds,
   selectedFieldId,
   addedFieldId,
   pages,
@@ -27,6 +29,7 @@ export const FieldEditorPanel = ({
   const { t } = useTranslation('templates');
   const headingRef = useRef<HTMLHeadingElement>(null);
   const isMultiPage = pages.length > 1;
+  const choiceFields = fields.filter((field) => field.fieldType === 'choice');
 
   const rowActions: FieldEditorActions = {
     ...actions,
@@ -42,7 +45,11 @@ export const FieldEditorPanel = ({
         <FieldEditorRow
           key={field.id}
           field={field}
-          keyProblem={keyProblems.get(field.id)}
+          problems={{
+            key: keyProblems.get(field.id),
+            hasWrongDigitLengths: digitLengthProblemFieldIds.has(field.id),
+          }}
+          choiceFields={choiceFields}
           isSelected={field.id === selectedFieldId}
           shouldFocusKey={field.id === addedFieldId}
           imageSize={toImageSize(pageAt(pages, field.pageIndex))}

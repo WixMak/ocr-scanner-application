@@ -1,24 +1,48 @@
 import { screen, within } from '@testing-library/react';
 import {
+  DATE_CROP_IMAGE_DATA_URL,
+  NAME_CROP_IMAGE_DATA_URL,
+  PHONE_CROP_IMAGE_DATA_URL,
   RESULT_IMAGE_DATA_URL,
   SECOND_RESULT_IMAGE_DATA_URL,
+  SECOND_STRAIGHTENED_IMAGE_DATA_URL,
+  SECOND_UPLOADED_IMAGE_DATA_URL,
+  STRAIGHTENED_IMAGE_DATA_URL,
   TEMPLATE_ID,
+  UPLOADED_IMAGE_DATA_URL,
   extractionResult,
+  levelScanExtractionResult,
   makeFile,
   reorderedScanExtractionResult,
   templateSummary,
+  tiltedScanExtractionResult,
+  toExtractionEvents,
+  toFieldEvent,
+  toStartedEvent,
   twoPageExtractionResult,
+  type ExtractionResult,
 } from '../../test/fixtures';
-import { mockFetch, neverResolve, respondWith, type RouteHandler } from '../../test/mockFetch';
+import type { ExtractedField } from '../../api/schemas';
+import {
+  createStreamedResponse,
+  mockFetch,
+  neverResolve,
+  respondWith,
+  streamEvents,
+  streamText,
+  type RouteHandler,
+} from '../../test/mockFetch';
 import { renderWithProviders } from '../../test/renderWithProviders';
 import { ExtractPage } from './ExtractPage';
 
 const FILLED_FORM = makeFile('filled.jpg', 'image/jpeg');
 
-const mockExtractionBackend = (extract: RouteHandler = respondWith(extractionResult)) =>
+const streamResult = (result: ExtractionResult): RouteHandler => streamEvents(toExtractionEvents(result));
+
+const mockExtractionBackend = (extract: RouteHandler = streamResult(extractionResult)) =>
   mockFetch({
     'GET /api/templates': respondWith([templateSummary]),
-    'POST /api/extractions': extract,
+    'POST /api/extractions/stream': extract,
   });
 
 const renderAndExtract = async (initialTemplateId: string | undefined = TEMPLATE_ID) => {
@@ -54,9 +78,9 @@ describe('ExtractPage', () => {
     await renderAndExtract();
 
     expect(
-      await screen.findByText('Read 3 fields: 1 confirmed, 1 need review, 1 empty.'),
+      await screen.findByText('Read 3 fields: 1 confirmed, 1 need review, 1 empty. Took 8.2s in total.'),
     ).toBeInTheDocument();
-    const extractCall = calls.find((call) => call.path === '/api/extractions');
+    const extractCall = calls.find((call) => call.path === '/api/extractions/stream');
     const body = extractCall?.body;
     expect(body).toBeInstanceOf(FormData);
     expect(body instanceof FormData && body.get('templateId')).toBe(TEMPLATE_ID);
@@ -66,8 +90,104 @@ describe('ExtractPage', () => {
     );
   });
 
+  it('shows the area each value was read from in its row', async () => {
+    mockExtractionBackend();
+    await renderAndExtract();
+
+    expect(await screen.findByRole('img', { name: 'Area read for 姓名 Full Name' })).toHaveAttribute(
+      'src',
+      NAME_CROP_IMAGE_DATA_URL,
+    );
+    expect(screen.getByRole('img', { name: 'Area read for 电话 Phone' })).toHaveAttribute(
+      'src',
+      PHONE_CROP_IMAGE_DATA_URL,
+    );
+    expect(screen.getByRole('img', { name: 'Area read for signed_date' })).toHaveAttribute(
+      'src',
+      DATE_CROP_IMAGE_DATA_URL,
+    );
+  });
+
+  it('offers the straightening comparison only when the backend sends it', async () => {
+    mockExtractionBackend();
+    await renderAndExtract();
+    await screen.findByText(/^Read 3 fields/);
+
+    expect(screen.queryByRole('button', { name: 'Compare straightening' })).not.toBeInTheDocument();
+  });
+
+  it('compares each page before and after straightening, without the field boxes', async () => {
+    mockExtractionBackend(streamResult(tiltedScanExtractionResult));
+    const { user } = await renderAndExtract();
+    const toggle = await screen.findByRole('button', { name: 'Compare straightening' });
+    const pageSwitcher = screen.getByRole('group', { name: 'Form pages' });
+
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Before: as uploaded')).toBeInTheDocument();
+    expect(screen.getByText('After: straightened')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /page 1 as it was uploaded/ })).toHaveAttribute(
+      'src',
+      UPLOADED_IMAGE_DATA_URL,
+    );
+    expect(screen.getByRole('img', { name: /page 1 after it was straightened/ })).toHaveAttribute(
+      'src',
+      STRAIGHTENED_IMAGE_DATA_URL,
+    );
+    expect(screen.getByText('Turned 0.6° clockwise to straighten it.')).toBeInTheDocument();
+    expect(screen.queryAllByRole('button', { name: /Go to this value/ })).toHaveLength(0);
+
+    await user.click(within(pageSwitcher).getByRole('button', { name: 'Page 2' }));
+
+    expect(screen.getByRole('img', { name: /page 2 as it was uploaded/ })).toHaveAttribute(
+      'src',
+      SECOND_UPLOADED_IMAGE_DATA_URL,
+    );
+    expect(screen.getByRole('img', { name: /page 2 after it was straightened/ })).toHaveAttribute(
+      'src',
+      SECOND_STRAIGHTENED_IMAGE_DATA_URL,
+    );
+    expect(screen.getByText('Turned 0.35° anticlockwise to straighten it.')).toBeInTheDocument();
+  });
+
+  it('says when a scan was already level', async () => {
+    mockExtractionBackend(streamResult(levelScanExtractionResult));
+    const { user } = await renderAndExtract();
+
+    await user.click(await screen.findByRole('button', { name: 'Compare straightening' }));
+
+    expect(
+      screen.getByRole('img', { name: 'Filled form as it was uploaded, before it was straightened' }),
+    ).toHaveAttribute('src', UPLOADED_IMAGE_DATA_URL);
+    expect(
+      screen.getByRole('img', {
+        name: 'Filled form after it was straightened, before it was lined up with the template',
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Already level, so it wasn't turned.")).toBeInTheDocument();
+  });
+
+  it('returns to the lined-up scan when the straightening comparison is turned off', async () => {
+    mockExtractionBackend(streamResult(levelScanExtractionResult));
+    const { user } = await renderAndExtract();
+    const straighteningToggle = await screen.findByRole('button', { name: 'Compare straightening' });
+
+    await user.click(straighteningToggle);
+    await user.click(straighteningToggle);
+
+    expect(straighteningToggle).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('img', { name: /Filled form lined up with the template/ })).toHaveAttribute(
+      'src',
+      RESULT_IMAGE_DATA_URL,
+    );
+    expect(screen.getAllByRole('button', { name: /Go to this value/ }).length).toBeGreaterThan(0);
+  });
+
   it('shows the ticked option of a choice field as its value', async () => {
-    const choiceResult = {
+    const choiceResult: ExtractionResult = {
       ...extractionResult,
       values: { bank_account_type: 'Joint 聯名' },
       fields: [
@@ -78,14 +198,16 @@ describe('ExtractPage', () => {
           fieldType: 'choice',
           pageIndex: 0,
           box: { x: 200, y: 700, width: 434, height: 34 },
+          cropImageDataUrl: NAME_CROP_IMAGE_DATA_URL,
           value: 'Joint 聯名',
           confidence: 1,
           status: 'confirmed',
           readings: [],
+          readDurationMs: 0,
         },
       ],
     };
-    mockExtractionBackend(respondWith(choiceResult));
+    mockExtractionBackend(streamResult(choiceResult));
 
     await renderAndExtract();
 
@@ -93,24 +215,92 @@ describe('ExtractPage', () => {
     expect(readJsonOutput()).toMatchObject({ values: { bank_account_type: 'Joint 聯名' } });
   });
 
-  it('shows each value with its status, confidence and engine readings', async () => {
+  it('shows whether each signature box was signed, without a value to edit or export', async () => {
+    const signatureField = (key: string, status: 'confirmed' | 'empty'): ExtractedField => ({
+      fieldId: `field-${key}`,
+      key,
+      label: key,
+      fieldType: 'signature',
+      pageIndex: 0,
+      box: { x: 200, y: 1240, width: 600, height: 72 },
+      cropImageDataUrl: DATE_CROP_IMAGE_DATA_URL,
+      value: '',
+      confidence: 1,
+      status,
+      readings: [],
+      readDurationMs: 0,
+    });
+    mockExtractionBackend(
+      streamResult({
+        ...extractionResult,
+        values: { applicantSignature: '', witnessSignature: '' },
+        fields: [signatureField('applicantSignature', 'confirmed'), signatureField('witnessSignature', 'empty')],
+      }),
+    );
+
+    await renderAndExtract();
+
+    const applicantSignature = await screen.findByRole('textbox', { name: 'applicantSignature' });
+    expect(applicantSignature).toHaveValue('Signed');
+    expect(applicantSignature).toHaveAttribute('readonly');
+    expect(screen.getByRole('textbox', { name: 'witnessSignature' })).toHaveValue('Not signed');
+    expect(
+      screen.getByRole('button', { name: 'witnessSignature: Not signed, Empty. Go to this value.' }),
+    ).toBeInTheDocument();
+    expect(readJsonOutput()).toMatchObject({ values: { applicantSignature: '', witnessSignature: '' } });
+  });
+
+  it('shows each value with its status, confidence, read time and engine reading', async () => {
     mockExtractionBackend();
     const { user } = await renderAndExtract();
 
     const phoneInput = await screen.findByRole('textbox', { name: '电话 Phone' });
     expect(phoneInput).toHaveValue('9123 4567');
-    expect(phoneInput).toHaveAccessibleDescription('phone Confidence 62%');
+    expect(phoneInput).toHaveAccessibleDescription('phone Confidence 62% Read in 3.4s');
     const phoneRow = phoneInput.closest('li');
     if (!phoneRow) {
       throw new Error('Phone row not found');
     }
     expect(within(phoneRow).getByText('Needs review')).toBeInTheDocument();
 
-    await user.click(within(phoneRow).getByText('3 engine readings'));
-    expect(within(phoneRow).getByRole('cell', { name: '9123 4561' })).toBeVisible();
+    await user.click(within(phoneRow).getByText('1 engine reading'));
+    expect(within(phoneRow).getByRole('cell', { name: 'paddle' })).toBeVisible();
 
     const emptyInput = screen.getByRole('textbox', { name: 'signed_date' });
     expect(emptyInput).toHaveAccessibleDescription('signed_date Confidence —');
+  });
+
+  it('says why a value does not fit its format, until the value is corrected', async () => {
+    const [nameField, ...otherFields] = extractionResult.fields;
+    if (!nameField) {
+      throw new Error('Name field not found');
+    }
+    const misreadHkid: ExtractedField = {
+      ...nameField,
+      value: 'N3699063',
+      status: 'review',
+      formatProblem: 'invalidHkid',
+    };
+    mockExtractionBackend(streamResult({ ...extractionResult, fields: [misreadHkid, ...otherFields] }));
+    const { user } = await renderAndExtract();
+
+    const nameInput = await screen.findByRole('textbox', { name: '姓名 Full Name' });
+    expect(nameInput).toHaveAccessibleDescription(
+      'full_name Confidence 98% Not a valid HKID number. Read in 2.9s',
+    );
+    expect(readJsonOutput()).toMatchObject({
+      fields: expect.arrayContaining([
+        expect.objectContaining({ key: 'full_name', formatProblem: 'invalidHkid' }),
+      ]),
+    });
+
+    await user.clear(nameInput);
+    await user.type(nameInput, 'N369900(3)');
+
+    expect(nameInput).toHaveAccessibleDescription('full_name Confidence 98% Read in 2.9s');
+    expect(readJsonOutput()).toMatchObject({
+      fields: expect.arrayContaining([expect.objectContaining({ key: 'full_name', formatProblem: null })]),
+    });
   });
 
   it('jumps from a box on the preview to its value', async () => {
@@ -175,9 +365,9 @@ describe('ExtractPage', () => {
 
   it('warns when the scan could not be aligned to the template', async () => {
     mockExtractionBackend(
-      respondWith({
+      streamResult({
         ...extractionResult,
-        pages: [{ ...extractionResult.pages[0], isAligned: false }],
+        pages: extractionResult.pages.map((page) => ({ ...page, isAligned: false })),
       }),
     );
 
@@ -187,7 +377,7 @@ describe('ExtractPage', () => {
   });
 
   it('shows a multi-page result one page at a time and groups the values by page', async () => {
-    mockExtractionBackend(respondWith(twoPageExtractionResult));
+    mockExtractionBackend(streamResult(twoPageExtractionResult));
     const { user } = await renderAndExtract();
     const pageSwitcher = await screen.findByRole('group', { name: 'Form pages' });
     const signedDateBox = { name: 'signed_date: (blank), Empty. Go to this value.' };
@@ -205,7 +395,7 @@ describe('ExtractPage', () => {
   });
 
   it('names the pages that could not be aligned', async () => {
-    mockExtractionBackend(respondWith(twoPageExtractionResult));
+    mockExtractionBackend(streamResult(twoPageExtractionResult));
 
     await renderAndExtract();
 
@@ -213,7 +403,7 @@ describe('ExtractPage', () => {
   });
 
   it('labels a scan without some form pages by the form page numbers', async () => {
-    mockExtractionBackend(respondWith(reorderedScanExtractionResult));
+    mockExtractionBackend(streamResult(reorderedScanExtractionResult));
     const { user } = await renderAndExtract();
     const pageSwitcher = await screen.findByRole('group', { name: 'Form pages' });
     const pageButtons = within(pageSwitcher).getAllByRole('button');
@@ -246,12 +436,121 @@ describe('ExtractPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/^The scan is missing pages 2, 4, and 5 of the form/);
   });
 
-  it('shows progress while reading and an error when Ollama is down', async () => {
+  it('shows progress while reading', async () => {
     mockExtractionBackend(neverResolve);
     await renderAndExtract();
 
     expect(screen.getByText(/Reading handwriting/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Extracting…' })).toBeDisabled();
+  });
+
+  it('shows the form straight away and fills in each value as soon as it is read', async () => {
+    const [nameField, phoneField, dateField] = extractionResult.fields;
+    if (!nameField || !phoneField || !dateField) {
+      throw new Error('Fixture fields not found');
+    }
+    const response = createStreamedResponse();
+    mockExtractionBackend(response.handler);
+    await renderAndExtract();
+
+    response.send(toStartedEvent(extractionResult));
+
+    expect(await screen.findByText('Read 0 of 3 fields so far…')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /Filled form lined up with the template/ })).toHaveAttribute(
+      'src',
+      RESULT_IMAGE_DATA_URL,
+    );
+    expect(screen.getAllByText('Reading…')).toHaveLength(3);
+    expect(screen.queryAllByRole('button', { name: /Go to this value/ })).toHaveLength(0);
+    expect(screen.queryByRole('textbox', { name: 'Extracted values as JSON' })).not.toBeInTheDocument();
+
+    response.send(toFieldEvent(phoneField));
+
+    expect(await screen.findByRole('textbox', { name: '电话 Phone' })).toHaveValue('9123 4567');
+    expect(screen.getByText('Read 1 of 3 fields so far…')).toBeInTheDocument();
+    expect(screen.getAllByText('Reading…')).toHaveLength(2);
+    expect(
+      screen.getByRole('button', { name: '电话 Phone: 9123 4567, Needs review. Go to this value.' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Extracting…' })).toBeDisabled();
+
+    response.send(toFieldEvent(nameField), toFieldEvent(dateField), { kind: 'finished', durationMs: 8150 });
+    response.end();
+
+    expect(
+      await screen.findByText('Read 3 fields: 1 confirmed, 1 need review, 1 empty. Took 8.2s in total.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/so far/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Reading…')).not.toBeInTheDocument();
+    expect(readJsonOutput()).toMatchObject({ durationMs: 8150 });
+    expect(screen.getByRole('button', { name: 'Extract values' })).toBeEnabled();
+  });
+
+  it('announces only the finished summary, not every field read', async () => {
+    const response = createStreamedResponse();
+    mockExtractionBackend(response.handler);
+    await renderAndExtract();
+
+    response.send(toStartedEvent(extractionResult));
+    await screen.findByText('Read 0 of 3 fields so far…');
+
+    const statusRegions = screen.getAllByRole('status');
+    expect(statusRegions.map((region) => region.textContent)).toEqual([
+      expect.stringMatching(/^Reading handwriting/),
+      '',
+    ]);
+  });
+
+  it('replaces the values read so far with the reason when reading stops part-way', async () => {
+    const [nameField] = extractionResult.fields;
+    if (!nameField) {
+      throw new Error('Fixture field not found');
+    }
+    mockExtractionBackend(
+      streamEvents([
+        toStartedEvent(extractionResult),
+        toFieldEvent(nameField),
+        { kind: 'failed', status: 503, error: { code: 'ocr_engine_unavailable', message: 'down' } },
+      ]),
+    );
+
+    await renderAndExtract();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/OCR model isn't available/);
+    expect(screen.queryByRole('textbox', { name: '姓名 Full Name' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Extract values' })).toBeEnabled();
+  });
+
+  it('says the server could not be reached when the connection drops part-way', async () => {
+    const response = createStreamedResponse();
+    mockExtractionBackend(response.handler);
+    await renderAndExtract();
+
+    response.send(toStartedEvent(extractionResult));
+    await screen.findByText('Read 0 of 3 fields so far…');
+    response.dropConnection();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/server can't be reached/);
+  });
+
+  it('says the server could not be reached when the stream ends before the last field', async () => {
+    mockExtractionBackend(streamEvents([toStartedEvent(extractionResult)]));
+
+    await renderAndExtract();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/server can't be reached/);
+  });
+
+  it.each([
+    ['a line that is not JSON', streamText('\nnot json\n')],
+    ['an event it does not know', streamEvents([{ kind: 'paused' }])],
+    ['no body at all', respondWith({ templateId: TEMPLATE_ID })],
+  ])('reports an unexpected response when the server sends %s', async (_description, extract) => {
+    mockExtractionBackend(extract);
+
+    await renderAndExtract();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/unexpected response/);
   });
 
   it('explains when the OCR engine is unavailable', async () => {

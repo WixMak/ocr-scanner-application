@@ -1,23 +1,34 @@
 # OCR Form Scanner
 
 Turn a blank form into a template, then read filled-in copies (handwriting, Chinese, English,
-numbers) back as JSON. Everything runs locally: PaddleOCR on the CPU and Qwen3-VL through Ollama.
+numbers) back as JSON. Everything runs locally on the CPU: OpenCV and PaddleOCR.
 
 ## How it works
 
-1. **Template from a blank form.** PaddleOCR finds the printed labels. OpenCV finds the
-   underlines, table cells and blank space after a `:`/`：`. Each label is paired with its answer
-   area. You review and adjust the boxes in the browser, then save.
-2. **Values from a filled form.** The scan is lined up with the blank template (ORB + homography),
-   and each field area is cropped. A field with no new ink is returned as empty without calling OCR.
-   PaddleOCR reads every other field first, and its reading decides which engine gives the value:
-   - **English text:** PaddleOCR alone (about 0.3 s).
-   - **Text with Chinese characters, or text PaddleOCR can't read:** **Qwen3-VL 4B** (about 3 s).
-   - **Numbers and dates:** **Qwen3-VL 8B** (about 5 s). The value is *confirmed* only when
-     PaddleOCR reads the same digits. This stops a believable but wrong VLM guess (for example a
-     `1` read as `7`) from passing silently.
+1. **Template from a blank form.** OpenCV finds the underlines, table cells, tick boxes and blank
+   space beside printed text. **PaddleOCR** then reads the printed text next to them. Each
+   field is named after its label, with a camelCase key (`姓名 Full Name` → `fullName`) and a type
+   guessed from the label's words. Each tick box is named after the text printed beside it, and
+   that text becomes the field's value when the box is ticked. Sections headed "For Bank Use
+   Only" or "For Internal Use Only" are left out. If the PaddleOCR model can't be loaded, the
+   fields are still found but left unnamed. You review the boxes in the browser, fix names and
+   types, then save.
+2. **Values from a filled form.** The scan is lined up with the blank template (ORB + homography).
+   A bent or curled page still leaves parts of it several pixels off, so each field is then fitted
+   again on its own (a small shift and tilt, ECC) before it is cropped. The blank form's print is
+   erased from the crop, and a field with nothing left is returned as empty without calling OCR.
+   Every other field is read once by the **PaddleOCR** recognition model.
 
-   A value whose engine is less confident than the threshold is flagged *needs review*.
+   A value the model is less confident about than the threshold is flagged *needs review*, and so
+   is a field with a line drawn through its writing, because it may be a correction. Tick
+   boxes are read by OpenCV ink detection, without a model. **Signature** fields are never read:
+   they report only whether the box was signed (status `confirmed` or `empty`, empty value).
+   Each field in the result shows the crop it was read from, with the printed form erased
+   (`cropImageDataUrl`).
+
+   Each field reports how long its model call took (`readDurationMs`), and the result reports the
+   total time for the whole form (`durationMs`). Both are shown in the browser and kept in the
+   JSON export.
 
 Filled forms are never written to disk. Only templates (JSON + the blank form image) are stored, in
 `backend/data/`.
@@ -25,16 +36,21 @@ Filled forms are never written to disk. Only templates (JSON + the blank form im
 ## Requirements
 
 - macOS (Apple Silicon) or Linux, Python 3.12 via [uv](https://docs.astral.sh/uv/), Node 20+
-- [Ollama](https://ollama.com) with the models:
+- A PaddleOCR text-recognition model in ONNX format and its dictionary, in
+  `backend-node/models/paddle/` (not in git):
   ```sh
-  ollama pull qwen3-vl:4b
-  ollama pull qwen3-vl:8b
+  cd backend-node/models/paddle
+  curl -LO https://media.githubusercontent.com/media/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/main/recognition/PP-OCRv5_server_rec_infer.onnx
+  curl -LO https://raw.githubusercontent.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/main/recognition/ppocrv5_dict.txt
   ```
+  To use a fine-tuned model, export it from PaddleOCR, convert it with `paddle2onnx`, and point
+  `OCR_PADDLE_MODEL_PATH` and `OCR_PADDLE_DICTIONARY_PATH` at it. Score it with
+  `npm run score-reading`.
 
 ## Run it
 
 ```sh
-# 1. Backend (http://127.0.0.1:8000). The first run downloads the PaddleOCR models (~100 MB).
+# 1. Backend (http://127.0.0.1:8000)
 cd backend
 uv sync
 uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
@@ -62,38 +78,12 @@ Set these as environment variables or in `backend/.env`:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `OCR_OLLAMA_URL` | `http://localhost:11434` | Ollama server |
-| `OCR_FAST_MODEL` | `qwen3-vl:4b` | Reads Chinese text |
-| `OCR_ACCURATE_MODEL` | `qwen3-vl:8b` | Reads numbers and dates |
-| `OCR_SKIP_MODEL_THINKING` | `true` | Skips Qwen's reasoning step (see note) |
+| `OCR_PADDLE_MODEL_PATH` | `backend-node/models/paddle/PP-OCRv5_server_rec_infer.onnx` | PaddleOCR recognition model that reads labels and filled-in values |
+| `OCR_PADDLE_DICTIONARY_PATH` | `backend-node/models/paddle/ppocrv5_dict.txt` | The character dictionary that model was trained with |
 | `OCR_CONFIDENCE_THRESHOLD` | `0.85` | Below this, a value is flagged for review |
 | `OCR_DATA_DIR` | `backend/data` | Template storage |
 | `OCR_MAX_UPLOAD_BYTES` | `20971520` | Upload size limit |
-
-**Note on thinking models:** the `qwen3-vl:4b`/`8b` tags in Ollama are the *Thinking* builds,
-and they ignore `think: false`. The backend pre-fills an empty reasoning block, so the model
-answers directly. This cut reading time from about 6 s to about 0.4 s per field with the same
-results. If you switch to an *Instruct* model tag, set `OCR_SKIP_MODEL_THINKING=false`.
-
-## Compare engines on your own forms
-
-The sample results are not a fair test: their "handwriting" is a font. To choose engines or
-thresholds for real use, collect 20–50 real filled forms. Put a JSON file of the correct values
-next to each one:
-
-```
-my-samples/form01.jpg
-my-samples/form01.json   {"full_name": "陈大文", "phone": "91234567"}
-```
-
-```sh
-cd backend
-uv run python -m scripts.compare_engines --template-id <id> --samples my-samples
-```
-
-It prints exact-match rate, character error rate, digit-field accuracy and seconds per page for
-PaddleOCR, 4B, 8B and the by-language reader the app uses. Every mismatch is listed in
-`data/reports/`.
+| `OCR_SHOW_STRAIGHTENING_PREVIEW` | `false` | Development only: adds each page as uploaded to the extraction result, with a "Show scan as uploaded" button to check straightening |
 
 ## Adding a new kind of form
 
@@ -125,7 +115,8 @@ for its blank form, so every template you save becomes a check the rules must ke
 | `GET` / `PUT` / `DELETE` | `/api/templates/{id}` | Read, update, delete |
 | `GET` | `/api/templates/{id}/image` | Template image |
 | `POST` | `/api/extractions` | Filled form (`file`, `templateId`) → values JSON |
-| `GET` | `/api/health` | Ollama reachability and installed models |
+| `POST` | `/api/extractions/stream` | Same input → one JSON event per line, so values can be shown as they are read |
+| `GET` | `/api/health` | Whether the PaddleOCR model loads |
 
 Example extraction response (trimmed):
 
@@ -133,17 +124,27 @@ Example extraction response (trimmed):
 {
   "templateId": "…",
   "isAligned": true,
+  "durationMs": 8150,
   "values": { "full_name": "陈大文 Chan Tai Man", "phone": "9123 4567", "signed_date": "" },
   "fields": [
     {
       "key": "phone", "value": "9123 4567", "status": "confirmed", "confidence": 0.99,
-      "readings": [
-        { "engine": "paddleocr", "text": "9123 4567", "confidence": 0.98 },
-        { "engine": "qwen-fast", "text": "9123 4567", "confidence": 0.99 }
-      ]
+      "readDurationMs": 3420,
+      "readings": [{ "engine": "paddle", "text": "9123 4567", "confidence": 0.99 }]
     }
   ]
 }
+```
+
+The stream sends the pages and fields to read first, then each field as soon as it is read (in the
+order the reads finish), then the total time. A scan that can't be used, such as one missing a form
+page, is still an HTTP error; a failure after the stream has started ends it with a `failed` event:
+
+```text
+{"kind":"started","templateId":"…","templateName":"…","pages":[…],"fields":[{"fieldId":"…","key":"phone",…}]}
+{"kind":"field","field":{"key":"phone","value":"9123 4567","status":"confirmed",…}}
+{"kind":"finished","durationMs":8150}
+{"kind":"failed","status":503,"error":{"code":"ocr_engine_unavailable","message":"…"}}
 ```
 
 ## Development
@@ -151,7 +152,7 @@ Example extraction response (trimmed):
 ```sh
 # backend
 uv run pytest                  # unit tests (fakes at the OCR boundary)
-uv run pytest -m integration   # real PaddleOCR + Ollama
+uv run pytest -m integration   # real PaddleOCR model
 uv run ruff check . && uv run ruff format --check .
 
 # frontend

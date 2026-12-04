@@ -14,8 +14,7 @@
     "zh-CN": "简体中文"
   },
   "health": {
-    "ollamaUnreachable": "无法连接 Ollama。仍可创建模板，但读取已填写的表单需要 Ollama——请运行“ollama serve”启动。",
-    "modelMissing": "Ollama 中未安装模型 {{model}}。请运行“ollama pull {{model}}”安装。"
+    "readingModelMissing": "无法加载识别模型 {{model}}。仍可创建模板，但在 OCR_PADDLE_MODEL_PATH 和 OCR_PADDLE_DICTIONARY_PATH 指向该模型及其字典之前，无法读取标签和已填写的表单。"
   },
   "upload": {
     "chooseFile": "选择文件",
@@ -35,7 +34,7 @@
     "draft_not_found": "空白表单扫描已过期，请重新上传。",
     "field_outside_image": "有字段框超出了表单图片范围，请移动或调整大小。",
     "missing_form_pages_other": "扫描件缺少表单的第 {{pages}} 页，这些页面上有需要填写的字段。请扫描表单的所有填写页后重试。条款及细则页可以不扫描。",
-    "ocr_engine_unavailable": "OCR 模型不可用。请确认 Ollama 正在运行且已安装模型。"
+    "ocr_engine_unavailable": "OCR 模型不可用。请确认 PaddleOCR 模型和字典文件已就位。"
   },
   "actions": {
     "cancel": "取消"
@@ -44,13 +43,15 @@
     "text": "文本",
     "number": "数字",
     "date": "日期",
-    "choice": "选项"
+    "choice": "选项",
+    "signature": "签名"
   },
   "fieldStatus": {
     "confirmed": "已确认",
     "review": "需复核",
     "empty": "空白",
-    "edited": "已修改"
+    "edited": "已修改",
+    "reading": "读取中…"
   },
   "pages": {
     "switcherLabel": "表单页面",

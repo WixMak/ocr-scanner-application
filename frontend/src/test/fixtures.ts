@@ -1,11 +1,24 @@
 import type {
-  ExtractionResult,
+  ExtractedField,
+  ExtractionProgressEvent,
   HealthStatus,
+  ResultPage,
   Template,
   TemplateDraft,
   TemplateField,
   TemplateSummary,
 } from '../api/schemas';
+import type { ExtractionProgress } from '../features/extraction/extractionView';
+
+/** A form read to the end, as the extraction stream reports it bit by bit. */
+export type ExtractionResult = {
+  templateId: string;
+  templateName: string;
+  pages: ResultPage[];
+  values: Record<string, string>;
+  fields: ExtractedField[];
+  durationMs: number;
+};
 
 export const TEMPLATE_ID = 'a'.repeat(32);
 export const DRAFT_ID = 'b'.repeat(32);
@@ -13,6 +26,13 @@ export const IMAGE_SIZE = { width: 1654, height: 2339 };
 export const PAGE_SIZE = { imageWidth: IMAGE_SIZE.width, imageHeight: IMAGE_SIZE.height };
 export const RESULT_IMAGE_DATA_URL = 'data:image/jpeg;base64,AAAA';
 export const SECOND_RESULT_IMAGE_DATA_URL = 'data:image/jpeg;base64,BBBB';
+export const NAME_CROP_IMAGE_DATA_URL = 'data:image/jpeg;base64,CCCC';
+export const PHONE_CROP_IMAGE_DATA_URL = 'data:image/jpeg;base64,DDDD';
+export const DATE_CROP_IMAGE_DATA_URL = 'data:image/jpeg;base64,IIII';
+export const UPLOADED_IMAGE_DATA_URL = 'data:image/jpeg;base64,EEEE';
+export const SECOND_UPLOADED_IMAGE_DATA_URL = 'data:image/jpeg;base64,FFFF';
+export const STRAIGHTENED_IMAGE_DATA_URL = 'data:image/jpeg;base64,GGGG';
+export const SECOND_STRAIGHTENED_IMAGE_DATA_URL = 'data:image/jpeg;base64,HHHH';
 
 export const nameField: TemplateField = {
   id: 'field-name',
@@ -96,9 +116,7 @@ export const templateSummary: TemplateSummary = {
 };
 
 export const healthyStatus: HealthStatus = {
-  isOllamaReachable: true,
-  fastModel: { model: 'qwen3-vl:4b', isAvailable: true },
-  accurateModel: { model: 'qwen3-vl:8b', isAvailable: true },
+  readingModel: { model: 'PP-OCRv5_server_rec_infer.onnx', isAvailable: true },
 };
 
 export const extractionResult: ExtractionResult = {
@@ -122,13 +140,12 @@ export const extractionResult: ExtractionResult = {
       fieldType: 'text',
       pageIndex: 0,
       box: nameField.box,
+      cropImageDataUrl: NAME_CROP_IMAGE_DATA_URL,
       value: '陈大文',
       confidence: 0.98,
       status: 'confirmed',
-      readings: [
-        { engine: 'paddleocr', text: '陈大文', confidence: 0.97 },
-        { engine: 'qwen-fast', text: '陈大文', confidence: 0.98 },
-      ],
+      readings: [{ engine: 'paddle', text: '陈大文', confidence: 0.98 }],
+      readDurationMs: 2900,
     },
     {
       fieldId: phoneField.id,
@@ -137,14 +154,12 @@ export const extractionResult: ExtractionResult = {
       fieldType: 'number',
       pageIndex: 0,
       box: phoneField.box,
+      cropImageDataUrl: PHONE_CROP_IMAGE_DATA_URL,
       value: '9123 4567',
       confidence: 0.62,
       status: 'review',
-      readings: [
-        { engine: 'paddleocr', text: '9123 4561', confidence: 0.7 },
-        { engine: 'qwen-fast', text: '9123 4567', confidence: 0.9 },
-        { engine: 'qwen-accurate', text: '9123 4567', confidence: 0.62 },
-      ],
+      readings: [{ engine: 'paddle', text: '9123 4567', confidence: 0.62 }],
+      readDurationMs: 3420,
     },
     {
       fieldId: 'field-signed',
@@ -153,12 +168,15 @@ export const extractionResult: ExtractionResult = {
       fieldType: 'date',
       pageIndex: 0,
       box: { x: 484, y: 1240, width: 1124, height: 72 },
+      cropImageDataUrl: DATE_CROP_IMAGE_DATA_URL,
       value: '',
       confidence: 1,
       status: 'empty',
       readings: [],
+      readDurationMs: 0,
     },
   ],
+  durationMs: 8150,
 };
 
 export const twoPageExtractionResult: ExtractionResult = {
@@ -184,6 +202,37 @@ export const twoPageExtractionResult: ExtractionResult = {
   ),
 };
 
+export const levelScanExtractionResult: ExtractionResult = {
+  ...extractionResult,
+  pages: extractionResult.pages.map((page) => ({
+    ...page,
+    straighteningPreview: {
+      uploadedImageDataUrl: UPLOADED_IMAGE_DATA_URL,
+      straightenedImageDataUrl: UPLOADED_IMAGE_DATA_URL,
+      tiltDegrees: 0,
+    },
+  })),
+};
+
+export const tiltedScanExtractionResult: ExtractionResult = {
+  ...twoPageExtractionResult,
+  pages: twoPageExtractionResult.pages.map((page, pageIndex) => ({
+    ...page,
+    straighteningPreview:
+      pageIndex === 0
+        ? {
+            uploadedImageDataUrl: UPLOADED_IMAGE_DATA_URL,
+            straightenedImageDataUrl: STRAIGHTENED_IMAGE_DATA_URL,
+            tiltDegrees: 0.6,
+          }
+        : {
+            uploadedImageDataUrl: SECOND_UPLOADED_IMAGE_DATA_URL,
+            straightenedImageDataUrl: SECOND_STRAIGHTENED_IMAGE_DATA_URL,
+            tiltDegrees: -0.35,
+          },
+  })),
+};
+
 export const reorderedScanExtractionResult: ExtractionResult = {
   ...extractionResult,
   pages: [
@@ -206,6 +255,41 @@ export const reorderedScanExtractionResult: ExtractionResult = {
     field.key === 'signed_date' ? { ...field, pageIndex: 2 } : field,
   ),
 };
+
+const toPendingField = ({ fieldId, key, label, fieldType, pageIndex, box }: ExtractedField) => ({
+  fieldId,
+  key,
+  label,
+  fieldType,
+  pageIndex,
+  box,
+});
+
+export const toStartedEvent = (result: ExtractionResult): ExtractionProgressEvent => ({
+  kind: 'started',
+  templateId: result.templateId,
+  templateName: result.templateName,
+  pages: result.pages,
+  fields: result.fields.map(toPendingField),
+});
+
+export const toFieldEvent = (field: ExtractedField): ExtractionProgressEvent => ({ kind: 'field', field });
+
+/** Every event of a stream that reads the whole result, in the order the server sends them. */
+export const toExtractionEvents = (result: ExtractionResult): ExtractionProgressEvent[] => [
+  toStartedEvent(result),
+  ...result.fields.map(toFieldEvent),
+  { kind: 'finished', durationMs: result.durationMs },
+];
+
+export const toFinishedProgress = (result: ExtractionResult): ExtractionProgress => ({
+  templateId: result.templateId,
+  templateName: result.templateName,
+  pages: result.pages,
+  fieldsToRead: result.fields.map(toPendingField),
+  readFields: Object.fromEntries(result.fields.map((field) => [field.fieldId, field])),
+  durationMs: result.durationMs,
+});
 
 export const makeFile = (name: string, type: string, sizeInBytes = 4): File => {
   const file = new File(['x'.repeat(Math.min(sizeInBytes, 16))], name, { type });

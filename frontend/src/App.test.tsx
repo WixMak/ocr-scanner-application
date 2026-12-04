@@ -60,23 +60,13 @@ describe('App', () => {
     expect(window.localStorage.getItem('ocr-form-scanner.language')).toBe('zh-CN');
   });
 
-  it('warns when Ollama cannot be reached', async () => {
-    mockBackend({ ...healthyStatus, isOllamaReachable: false });
+  it('names the reading model when it cannot be loaded', async () => {
+    mockBackend({ readingModel: { model: 'tuned_rec.onnx', isAvailable: false } });
 
     renderWithProviders(<App />);
 
-    expect(await screen.findByText(/Ollama can't be reached/)).toBeInTheDocument();
-  });
-
-  it('names each model that is missing from Ollama', async () => {
-    mockBackend({
-      ...healthyStatus,
-      accurateModel: { model: 'qwen3-vl:8b', isAvailable: false },
-    });
-
-    renderWithProviders(<App />);
-
-    expect(await screen.findByText(/ollama pull qwen3-vl:8b/)).toBeInTheDocument();
-    expect(screen.queryByText(/qwen3-vl:4b/)).not.toBeInTheDocument();
+    expect(
+      await screen.findByText(/The reading model tuned_rec.onnx can't be loaded/),
+    ).toBeInTheDocument();
   });
 });

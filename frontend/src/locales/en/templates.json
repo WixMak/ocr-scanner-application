@@ -57,9 +57,27 @@
   },
   "field": {
     "key": "JSON key",
-    "keyHint": "Lowercase letters, numbers and underscores, starting with a letter.",
+    "keyHint": "Letters, numbers and underscores, starting with a lowercase letter, such as fullName.",
     "label": "Label",
     "type": "Type",
+    "format": "Format",
+    "formats": {
+      "none": "None",
+      "hkid": "HKID number",
+      "digits": "Digits",
+      "recentDate": "Recent date",
+      "followsChoice": "Follows “{{choice}}”"
+    },
+    "formatHints": {
+      "none": "The value isn't checked.",
+      "hkid": "Must be a valid HKID number, such as A123456(3). Spaces are removed and letters capitalised.",
+      "digits": "Must be digits only, with spaces removed. Leave a length empty for no limit.",
+      "recentDate": "Must be a real DD/MM/YYYY date, not in the future and at most 6 months old.",
+      "followsChoice": "Set a format for each option below. The value isn't checked when the option ticked has no format, or when no option or several are ticked."
+    },
+    "minDigits": "Minimum digits",
+    "maxDigits": "Maximum digits",
+    "optionFormat": "Format when “{{option}}” is ticked",
     "position": "Position and size (pixels)",
     "box": {
       "x": "Left",
@@ -80,7 +98,7 @@
     "nameRequired": "Enter a template name.",
     "key": {
       "required": "Enter a JSON key.",
-      "invalid": "Use lowercase letters, numbers and underscores, starting with a letter.",
+      "invalid": "Use letters, numbers and underscores, starting with a lowercase letter, such as fullName.",
       "duplicate": "Another field already uses this key."
     },
     "summaryKey": {
@@ -88,6 +106,8 @@
       "invalid": "{{name}}: the JSON key has characters that aren't allowed.",
       "duplicate": "{{name}}: the JSON key is used by another field."
     },
-    "unnamedField": "Unnamed field"
+    "summaryDigitLengths": "{{name}}: the minimum number of digits is more than the maximum.",
+    "unnamedField": "Unnamed field",
+    "digitLengths": "The minimum number of digits can't be more than the maximum."
   }
 }

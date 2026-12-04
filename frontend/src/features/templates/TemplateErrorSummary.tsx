@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import type { TemplateField } from '../../api/schemas';
 import { fieldKeyInputId } from './FieldEditorRow';
+import { fieldFormatInputId } from './FieldFormatEditor';
 import type { TemplateValidation } from './templateValidation';
 
 const focusOnMount = (summary: HTMLDivElement | null) => summary?.focus();
@@ -21,6 +22,11 @@ export const TemplateErrorSummary = ({
     const problem = validation.keyProblems.get(field.id);
     return problem ? [{ field, problem }] : [];
   });
+  const fieldsWithDigitLengthProblems = fields.filter((field) =>
+    validation.digitLengthProblemFieldIds.has(field.id),
+  );
+  const describeField = (field: TemplateField): string =>
+    field.label || field.key || t('validation.unnamedField');
 
   return (
     <div
@@ -42,9 +48,14 @@ export const TemplateErrorSummary = ({
         {fieldProblems.map(({ field, problem }) => (
           <li key={field.id}>
             <a href={`#${fieldKeyInputId(field.id)}`}>
-              {t(`validation.summaryKey.${problem}`, {
-                name: field.label || field.key || t('validation.unnamedField'),
-              })}
+              {t(`validation.summaryKey.${problem}`, { name: describeField(field) })}
+            </a>
+          </li>
+        ))}
+        {fieldsWithDigitLengthProblems.map((field) => (
+          <li key={`${field.id}-digit-lengths`}>
+            <a href={`#${fieldFormatInputId(field.id)}`}>
+              {t('validation.summaryDigitLengths', { name: describeField(field) })}
             </a>
           </li>
         ))}
