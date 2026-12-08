@@ -10,6 +10,10 @@ export type TextLine = {
 
 export type Reading = {
   engine: string;
+  /** Which of the engine's models read it, such as the model file's name. */
+  model: string;
+  /** The engine that should have read the field but did not answer. */
+  fellBackFrom?: string;
   text: string;
   confidence: number;
   durationMs: number;
@@ -37,6 +41,8 @@ export type ReadFieldOptions = {
   linesKeptCrop?: Raster;
   /** The format in force for this form, once any choice it follows is known. */
   format?: FixedFieldFormat;
+  /** The blank form prints walls between character cells across the field. */
+  isCombField?: boolean;
 };
 
 export type FieldValueReader = {

@@ -44,17 +44,67 @@
       "tooFewDigits": "Has fewer digits than this field needs.",
       "tooManyDigits": "Has more digits than this field allows.",
       "invalidDate": "Not a real DD/MM/YYYY date.",
+      "guessedDateSeparators": "Some 1s were taken as the date's slashes. Check the date.",
       "futureDate": "The date is in the future.",
       "oldDate": "The date is more than 6 months ago."
     },
     "readTime": "Read in {{duration}}",
-    "duration": "Took {{duration}} in total.",
-    "readingsSummary_one": "{{count}} engine reading",
-    "readingsSummary_other": "{{count}} engine readings",
-    "readingsColumns": {
-      "engine": "Engine",
-      "text": "Text read",
-      "confidence": "Confidence"
+    "readByPrefix": "Read by ",
+    "modelLabels": {
+      "omlx-comb": "comb-cell-model",
+      "paddle": "trained-paddleV6-model"
+    },
+    "fellBack": "{{skippedModel}} didn't answer, so {{model}} read it.",
+    "duration": "Took {{duration}} in total."
+  },
+  "steps": {
+    "heading": "Progress",
+    "percentDone": "{{percent}}% done",
+    "now": "Step {{number}} of {{total}}: {{stage}}",
+    "stoppedAt": "Stopped at step {{number}} of {{total}}: {{stage}}",
+    "fieldCount": "{{read}} of {{total}}",
+    "stages": {
+      "uploading": "Upload",
+      "straightening": "Straighten",
+      "matchingPages": "Match pages",
+      "liningUp": "Line up",
+      "checkingBoxes": "Check boxes",
+      "readingFields": "Read fields",
+      "done": "Done"
+    },
+    "states": {
+      "finished": "finished",
+      "current": "in progress",
+      "failed": "stopped",
+      "waiting": "not started"
+    }
+  },
+  "boxCheck": {
+    "heading": "Box check (experimental, doesn't change the result)",
+    "toggle": "Box check",
+    "columns": {
+      "field": "Field",
+      "valueRead": "Value read",
+      "boxCheck": "Box classifier saw"
+    },
+    "answer": "{{answer}} ({{confidence}})",
+    "option": "{{option}}: {{answer}} ({{confidence}})",
+    "states": {
+      "empty": "Empty",
+      "normal": "Written",
+      "struck": "Crossed out",
+      "slash": "Slashed through"
+    },
+    "scripts": {
+      "digits": "Digits",
+      "english": "English",
+      "chinese": "Chinese",
+      "mixed": "Mixed"
+    },
+    "ticks": {
+      "empty": "Not ticked",
+      "ticked": "Ticked",
+      "cancelled": "Ticked, then scribbled over"
     }
   },
   "json": {

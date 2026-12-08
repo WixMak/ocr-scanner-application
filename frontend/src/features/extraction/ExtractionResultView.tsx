@@ -5,9 +5,9 @@ import type { ResultPage } from '../../api/schemas';
 import { FormCanvas } from '../../components/FormCanvas';
 import { PageSwitcher } from '../../components/PageSwitcher';
 import { formatDurationInSeconds } from '../../utils/formatDuration';
-import { groupByPage, pageAt } from '../../utils/pages';
+import { pageAt } from '../../utils/pages';
 import { toImageSize } from '../templates/boxGeometry';
-import { ExtractedFieldRow } from './ExtractedFieldRow';
+import { ExtractedValuesPanel } from './ExtractedValuesPanel';
 import { ExtractionSummary } from './ExtractionSummary';
 import {
   buildExtractionJson,
@@ -15,10 +15,8 @@ import {
   toFieldViews,
   type EditedValues,
   type ExtractionProgress,
-  type ResultFieldView,
 } from './extractionView';
 import { JsonPanel } from './JsonPanel';
-import { PendingFieldRow } from './PendingFieldRow';
 import { PreviewViewToggles, type PreviewView } from './PreviewViewToggles';
 import { ResultFieldBox } from './ResultFieldBox';
 import { StraighteningComparison } from './StraighteningComparison';
@@ -59,7 +57,7 @@ export const ExtractionResultView = ({ progress }: { progress: ExtractionProgres
   const imageSize = toImageSize(currentPage);
   const isMultiPage = progress.pages.length > 1;
   const percentFormatter = new Intl.NumberFormat(i18n.language, { style: 'percent' });
-  const templatePageCount = Math.max(...progress.pages.map((page) => page.pageIndex)) + 1;
+  const currentPageFields = fieldViews.filter((field) => field.pageIndex === currentPage.pageIndex);
   const imageAlt = isMultiPage
     ? t('result.imageAltPage', { number: currentPage.pageIndex + 1 })
     : t('result.imageAlt');
@@ -67,43 +65,9 @@ export const ExtractionResultView = ({ progress }: { progress: ExtractionProgres
   const straighteningPreview =
     previewView === 'straightening' ? currentPage.straighteningPreview : undefined;
 
-  const formatDuration = (durationMs: number) => formatDurationInSeconds(durationMs, i18n.language);
-
   const updateValue = (fieldId: string, value: string) =>
     setEditedValues((current) => ({ ...current, [fieldId]: value }));
 
-  const renderRow = (field: ResultFieldView) => {
-    if (!isReadFieldView(field)) {
-      return <PendingFieldRow key={field.fieldId} field={field} />;
-    }
-    return (
-      <ExtractedFieldRow
-        key={field.fieldId}
-        field={field}
-        formatConfidence={(confidence) => percentFormatter.format(confidence)}
-        formatDuration={formatDuration}
-        onValueChange={updateValue}
-      />
-    );
-  };
-
-  const renderRows = (rowFields: ResultFieldView[]) => (
-    <ul className="extracted-list">{rowFields.map(renderRow)}</ul>
-  );
-
-  const renderPageGroups = () =>
-    groupByPage(fieldViews, templatePageCount).map((group) => (
-      <section
-        key={group.pageIndex}
-        className="field-group"
-        aria-labelledby={`result-group-${group.pageIndex}`}
-      >
-        <h3 id={`result-group-${group.pageIndex}`} className="field-group__heading">
-          {t('common:pages.page', { number: group.pageIndex + 1 })}
-        </h3>
-        {renderRows(group.items)}
-      </section>
-    ));
 
   return (
     <div className="result">
@@ -129,11 +93,9 @@ export const ExtractionResultView = ({ progress }: { progress: ExtractionProgres
           />
           {straighteningPreview === undefined ? (
             <FormCanvas imageUrl={currentPage.imageDataUrl} imageSize={imageSize} imageAlt={imageAlt}>
-              {fieldViews
-                .filter((field) => field.pageIndex === currentPage.pageIndex)
-                .map((field) => (
-                  <ResultFieldBox key={field.fieldId} field={field} imageSize={imageSize} />
-                ))}
+              {currentPageFields.map((field) => (
+                <ResultFieldBox key={field.fieldId} field={field} imageSize={imageSize} />
+              ))}
             </FormCanvas>
           ) : (
             <StraighteningComparison
@@ -142,12 +104,14 @@ export const ExtractionResultView = ({ progress }: { progress: ExtractionProgres
             />
           )}
         </section>
-        <section className="panel result__fields" aria-labelledby="result-fields-heading">
-          <h2 id="result-fields-heading" className="panel__title">
-            {t('result.fieldsHeading')}
-          </h2>
-          {isMultiPage ? renderPageGroups() : renderRows(fieldViews)}
-        </section>
+        <ExtractedValuesPanel
+          fieldViews={currentPageFields}
+          pageNumber={isMultiPage ? currentPage.pageIndex + 1 : null}
+          hasBoxChecks={fieldViews.some((field) => isReadFieldView(field) && field.boxCheck !== undefined)}
+          formatConfidence={(confidence) => percentFormatter.format(confidence)}
+          formatDuration={(durationMs) => formatDurationInSeconds(durationMs, i18n.language)}
+          onValueChange={updateValue}
+        />
       </div>
       {durationMs !== null && (
         <JsonPanel

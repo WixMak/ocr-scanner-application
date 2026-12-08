@@ -70,12 +70,12 @@ describe('mapWithConcurrency', () => {
       started.push(item);
       await flushPromises();
       if (item === 0) {
-        throw new Error('Ollama is not running');
+        throw new Error('Reading failed');
       }
       return item;
     });
 
-    await expect(resultPromise).rejects.toThrow('Ollama is not running');
+    await expect(resultPromise).rejects.toThrow('Reading failed');
     await flushPromises();
     expect(started).toEqual([0, 1]);
   });

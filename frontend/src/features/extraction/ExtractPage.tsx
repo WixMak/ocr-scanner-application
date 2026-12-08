@@ -7,7 +7,9 @@ import { PageHeading } from '../../components/PageHeading';
 import { useStreamedExtraction } from '../../hooks/useStreamedExtraction';
 import { useTemplateList } from '../../hooks/useTemplateQueries';
 import { routeToHash } from '../../routing/routes';
+import { countFieldsRead } from './extractionView';
 import { ExtractionResultView } from './ExtractionResultView';
+import { ExtractionStepBar } from './ExtractionStepBar';
 
 const TEMPLATE_SELECT_ID = 'extraction-template';
 
@@ -71,6 +73,13 @@ export const ExtractPage = ({ initialTemplateId }: { initialTemplateId?: string 
         </div>
       </form>
 
+      {!extraction.isIdle && (
+        <ExtractionStepBar
+          stage={extraction.stage}
+          hasFailed={extraction.isError}
+          fieldCount={countFieldsRead(extraction.progress)}
+        />
+      )}
       {templates.isError && <ErrorAlert error={templates.error} />}
       {extraction.isError && <ErrorAlert error={extraction.error} />}
       {extraction.progress && !extraction.isError && (

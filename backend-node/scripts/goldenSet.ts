@@ -73,6 +73,7 @@ const createCropRecorder = (): CropRecorder => {
         readings: [
           {
             engine: CROP_RECORDER_ENGINE,
+            model: CROP_RECORDER_ENGINE,
             text: token,
             confidence: 0,
             durationMs: 0,

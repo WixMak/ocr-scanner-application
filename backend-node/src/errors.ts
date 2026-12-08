@@ -123,6 +123,18 @@ export class PaddleModelUnavailableError extends AppError {
   }
 }
 
+export class CombModelUnavailableError extends AppError {
+  constructor(url: string) {
+    super({
+      code: ERROR_CODES.ocrEngineUnavailable,
+      status: HTTP_STATUS.serviceUnavailable,
+      message:
+        `The comb model server at '${url}' gave no usable answer. ` +
+        'Check that oMLX is running and the OCR_COMB_OMLX_* settings.',
+    });
+  }
+}
+
 export class BoxClassifierUnavailableError extends AppError {
   constructor(modelDir: string) {
     super({

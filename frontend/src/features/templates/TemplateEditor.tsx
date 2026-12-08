@@ -102,6 +102,7 @@ export const TemplateEditor = ({ source }: { source: EditorSource }) => {
           validation={validation}
           fields={editor.fields}
           nameInputId={TEMPLATE_NAME_INPUT_ID}
+          onShowField={editor.actions.select}
         />
       )}
       {saveTemplate.isError && <ErrorAlert error={saveTemplate.error} />}
@@ -125,6 +126,7 @@ export const TemplateEditor = ({ source }: { source: EditorSource }) => {
           selectedFieldId={editor.selectedFieldId}
           addedFieldId={editor.addedFieldId}
           pages={pages}
+          currentPageIndex={editor.currentPageIndex}
           actions={editor.actions}
         />
       </div>

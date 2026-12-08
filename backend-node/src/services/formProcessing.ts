@@ -1,6 +1,7 @@
 import dayjs, { type Dayjs } from 'dayjs';
 import { MissingFormPagesError } from '../errors.js';
 import { alignToReference, type AlignmentResult } from '../imaging/alignment.js';
+import { hasCombCells } from '../imaging/combCells.js';
 import { deskewPage, type DeskewResult } from '../imaging/deskew.js';
 import { cropFieldArea, type FieldArea } from '../imaging/fieldAlignment.js';
 import { inProcessFieldAligner, type FieldAligner } from '../imaging/fieldAlignmentPool.js';
@@ -20,12 +21,15 @@ import { cropBox, encodeJpegDataUrl, enclosingBox, normalisePageWidth } from '..
 import type { Raster } from '../imaging/raster.js';
 import { hasStrikeThroughLine, type FieldCrops } from '../imaging/strikeThrough.js';
 import { stripLeadingLabel } from '../ocr/textNormalisation.js';
+import type { BoxClassifier } from '../ocr/boxClassifier.js';
 import type { CropReader, FieldValueReader } from '../ocr/types.js';
 import type {
   BoundingBox,
+  BoxCheck,
   ChoiceOption,
   ExtractedField,
   ExtractionResult,
+  ExtractionStep,
   FieldFormat,
   FieldStatus,
   FixedFieldFormat,
@@ -40,6 +44,7 @@ import type {
 import { millisecondsSince, startTimer } from '../timing.js';
 import { mapWithConcurrency } from '../utils/concurrency.js';
 import { roundToDecimals } from '../utils/rounding.js';
+import { checkTemplateBoxes } from './boxChecks.js';
 import { checkFieldFormat, type FormatCheck } from './fieldFormats.js';
 import {
   findPrintedTextLines,
@@ -100,6 +105,10 @@ export type ExtractionSources = {
   shouldShowStraighteningPreview?: boolean;
   /** The day the form is checked on, which decides whether a date is recent. */
   today?: Dayjs;
+  /** Checks each field before it is read; its answers are shown, never acted on. */
+  boxClassifier?: BoxClassifier;
+  /** Told as each step of the work starts, to show progress. */
+  onStep?: (step: ExtractionStep) => void | Promise<void>;
 };
 
 /** A scanned page level and ready to read, kept with the page as it was uploaded. */
@@ -134,6 +143,7 @@ type FieldToRead = {
   crops: FieldCrops;
   writingOnly: Raster;
   linesKeptCrop: Raster;
+  isCombField: boolean;
 };
 
 /** A blank or signature field is finished once cropped; any other field still needs the reader. */
@@ -168,13 +178,18 @@ export const prepareExtraction = async (
     fieldAligner = inProcessFieldAligner,
     shouldShowStraighteningPreview = false,
     today = dayjs(),
+    boxClassifier,
+    onStep = ignoreStep,
   }: ExtractionSources,
 ): Promise<PreparedExtraction> => {
   const startedAt = startTimer();
+  await onStep('straightening');
   const preparedPages = pageImages.map(prepareScannedPage);
   const scannedPages = preparedPages.map((page) => page.image);
+  await onStep('matchingPages');
   const pagePairs = pairScannedPages(scannedPages, blankPages);
   ensureFormPagesWereScanned(template, pagePairs);
+  await onStep('liningUp');
   const alignments = new Map(
     pagePairs.map((pair) => [
       pair.templatePageIndex,
@@ -220,6 +235,16 @@ export const prepareExtraction = async (
   const readFields = async (
     onFieldRead: (field: ExtractedField) => void = ignoreReadField,
   ): Promise<ExtractionResult> => {
+    await onStep('checkingBoxes');
+    const boxChecks = await checkTemplateBoxes(
+      boxClassifier,
+      template.fields,
+      (pageIndex) => entryForPage(alignments, pageIndex).image,
+    );
+    const withBoxCheck = (field: ExtractedField): ExtractedField =>
+      addBoxCheck(field, boxChecks.get(field.fieldId));
+    const reportFieldRead = (field: ExtractedField): void => onFieldRead(withBoxCheck(field));
+    await onStep('readingFields');
     const sourcesFor = async ({ field, filledArea }: AlignedField): Promise<FieldSources> => ({
       filledArea: await filledArea,
       blankForm: pageAt(blankPages, field.pageIndex),
@@ -229,7 +254,7 @@ export const prepareExtraction = async (
     });
     const readChoice = async (alignedField: AlignedField): Promise<ChoiceReading> => {
       const choiceReading = await extractChoiceField(alignedField, await sourcesFor(alignedField));
-      onFieldRead(choiceReading.extracted.field);
+      reportFieldRead(choiceReading.extracted.field);
       return choiceReading;
     };
     // Tick boxes need no model, so they are read at once; a format following a choice waits.
@@ -247,7 +272,7 @@ export const prepareExtraction = async (
         await sourcesFor(alignedField),
       );
       if (prepared.kind === 'finished') {
-        onFieldRead(prepared.field);
+        reportFieldRead(prepared.field);
       }
       return prepared;
     };
@@ -272,7 +297,7 @@ export const prepareExtraction = async (
           today,
           format: await resolveFormat(format, choiceReadings),
         });
-        onFieldRead(field);
+        reportFieldRead(field);
         return { templateIndex, field };
       },
     );
@@ -281,7 +306,7 @@ export const prepareExtraction = async (
     );
     const fields = [...choiceFields, ...writtenFields]
       .sort((first, second) => first.templateIndex - second.templateIndex)
-      .map(({ field }) => field);
+      .map(({ field }) => withBoxCheck(field));
     return {
       templateId: template.id,
       templateName: template.name,
@@ -295,6 +320,11 @@ export const prepareExtraction = async (
 };
 
 const ignoreReadField = (): void => undefined;
+
+const ignoreStep = (): void => undefined;
+
+const addBoxCheck = (field: ExtractedField, boxCheck: BoxCheck | undefined): ExtractedField =>
+  boxCheck === undefined ? field : { ...field, boxCheck };
 
 const toPendingField = (field: TemplateField): PendingField => ({
   fieldId: field.id,
@@ -513,11 +543,19 @@ const prepareWrittenField = async (
     crops.filledCrop,
     cropBox(printedTextOnly, field.box, FIELD_CROP_MARGIN_PX),
   );
-  return { kind: 'toRead', field, croppedField, crops, writingOnly, linesKeptCrop };
+  return {
+    kind: 'toRead',
+    field,
+    croppedField,
+    crops,
+    writingOnly,
+    linesKeptCrop,
+    isCombField: hasCombCells(crops.blankCrop),
+  };
 };
 
 const readWrittenField = async (
-  { field, croppedField, crops, writingOnly, linesKeptCrop }: FieldToRead,
+  { field, croppedField, crops, writingOnly, linesKeptCrop, isCombField }: FieldToRead,
   {
     reader,
     today,
@@ -529,7 +567,11 @@ const readWrittenField = async (
   const formattedField = { fieldType: field.fieldType, format };
   const checkFormat = (text: string): FormatCheck =>
     checkFieldFormat(stripLeadingLabel(text, field.label), formattedField, today);
-  const reading = await reader.readField(writingOnly, field.fieldType, { linesKeptCrop, format });
+  const reading = await reader.readField(writingOnly, field.fieldType, {
+    linesKeptCrop,
+    format,
+    isCombField,
+  });
   const { value, problem } = checkFormat(reading.value);
   // A line through the writing may be a correction, which a person must check was the signer's.
   const needsReview = value === '' || problem !== undefined || hasStrikeThroughLine(crops);
@@ -541,6 +583,8 @@ const readWrittenField = async (
     formatProblem: problem,
     readings: reading.readings.map((engineReading) => ({
       engine: engineReading.engine,
+      model: engineReading.model,
+      fellBackFrom: engineReading.fellBackFrom,
       text: engineReading.text,
       confidence: roundToDecimals(engineReading.confidence, CONFIDENCE_DECIMALS),
     })),

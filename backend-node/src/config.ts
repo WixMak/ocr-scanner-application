@@ -43,9 +43,9 @@ const settingsSchema = z.object({
   corsOrigins: jsonListSchema.default(['http://localhost:5173', 'http://127.0.0.1:5173']),
   maxUploadBytes: z.coerce.number().int().positive().default(DEFAULT_MAX_UPLOAD_BYTES),
   // The PaddleOCR reading setup: an ONNX recognition model and the dictionary it was trained with.
-  // This one reads Chinese, and any field whose script the box classifier is unsure of...
-  paddleModelPath: z.string().default(join(BACKEND_ROOT, 'models', 'paddle', 'PP-OCRv5_server_rec_infer.onnx')),
-  paddleDictionaryPath: z.string().default(join(BACKEND_ROOT, 'models', 'paddle', 'ppocrv5_dict.txt')),
+  // This one reads Chinese...
+  paddleModelPath: z.string().default(join(BACKEND_ROOT, 'models', 'paddle', 'PP-OCRv6_medium_rec.onnx')),
+  paddleDictionaryPath: z.string().default(join(BACKEND_ROOT, 'models', 'paddle', 'ppocrv6_dict.txt')),
   // ...and this one reads digits and English.
   paddleEnglishModelPath: z
     .string()
@@ -53,6 +53,11 @@ const settingsSchema = z.object({
   paddleEnglishDictionaryPath: z
     .string()
     .default(join(BACKEND_ROOT, 'models', 'paddle', 'ppocrv5_en_dict.txt')),
+  // An oMLX server and the model id it serves read comb fields (one box per character) when both
+  // are set; otherwise paddleModelPath does.
+  combOmlxUrl: z.url().optional(),
+  combOmlxModel: z.string().min(1).optional(),
+  combOmlxApiKey: z.string().min(1).optional(),
   // Holds box-classifier.onnx and box-classifier.json, as exported by box-classifier's training.
   boxClassifierModelDir: z.string().default(join(BACKEND_ROOT, 'models', 'box-classifier')),
   confidenceThreshold: z.coerce.number().default(0.85),
@@ -60,7 +65,11 @@ const settingsSchema = z.object({
   alignmentWorkerCount: z.coerce.number().int().positive().default(DEFAULT_ALIGNMENT_WORKER_COUNT),
   // Development only: sends each page as uploaded with the extraction, to check straightening.
   showStraighteningPreview: flagSchema.default(false),
-});
+}).refine(
+  (settings) =>
+    (settings.combOmlxUrl === undefined) === (settings.combOmlxModel === undefined),
+  'Set both OCR_COMB_OMLX_URL and OCR_COMB_OMLX_MODEL, or neither',
+);
 
 export type Settings = z.output<typeof settingsSchema>;
 
@@ -72,9 +81,12 @@ const toEnvName = (settingName: string): string =>
 const readEnvFile = (): Environment =>
   existsSync(ENV_FILE_PATH) ? parseEnv(readFileSync(ENV_FILE_PATH, 'utf-8')) : {};
 
-/** Environment variables win over `backend/.env`, which wins over the defaults. */
-export const readSettings = (environment: Environment = process.env): Settings => {
-  const merged: Environment = { ...readEnvFile(), ...environment };
+/**
+ * With no environment given, process environment variables win over `backend/.env`, which wins
+ * over the defaults. A given environment is used on its own, so tests never see a local `.env`.
+ */
+export const readSettings = (environment?: Environment): Settings => {
+  const merged: Environment = environment ?? { ...readEnvFile(), ...process.env };
   const rawSettings = Object.fromEntries(
     SETTING_NAMES.map((settingName) => [settingName, merged[toEnvName(settingName)]]),
   );

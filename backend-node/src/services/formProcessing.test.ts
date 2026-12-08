@@ -12,17 +12,28 @@ import {
 import { decodeImage, enclosingBox } from '../imaging/page.js';
 import { sliceRaster, type Raster } from '../imaging/raster.js';
 import type { FieldReading, FieldValueReader } from '../ocr/types.js';
-import type { BoundingBox, FieldFormat, FieldType, Template, TemplateField } from '../schemas.js';
+import type {
+  BoundingBox,
+  ExtractedField,
+  ExtractionStep,
+  FieldFormat,
+  FieldType,
+  Template,
+  TemplateField,
+} from '../schemas.js';
 import {
+  createFakeBoxClassifier,
   createFakeCropReader,
   createFakeFieldDetector,
   createFakeFieldReader,
+  FAKE_WRITTEN_BOX_CHECK,
 } from '../test/fakes.js';
 import {
   NAME_ANSWER_BOX,
   NAME_LABEL_BOX,
   NAME_UNDERLINE_LEFT,
   NAME_UNDERLINE_RIGHT,
+  NAME_UNDERLINE_Y,
   WHITE_LEVEL,
   addPageMarks,
   drawLine,
@@ -37,7 +48,12 @@ import {
 } from '../test/forms.js';
 import { createTempDataDir, nameSlot } from '../test/testApp.js';
 import { createDetectedSlot, type DetectedSlot } from './fieldDetection.js';
-import { buildTemplateDraft, extractFormValues, prepareExtraction } from './formProcessing.js';
+import {
+  buildTemplateDraft,
+  extractFormValues,
+  prepareExtraction,
+  type ExtractionSources,
+} from './formProcessing.js';
 import { TemplateStore } from './templateStore.js';
 
 const UNWRITTEN_END_WIDTH_PX = 200;
@@ -117,6 +133,22 @@ const shiftRows = (page: Raster, rows: { top: number; bottom: number }): Raster 
   );
   return { ...page, data };
 };
+
+const COMB_CELL_WIDTH_PX = 38;
+const COMB_TICK_HEIGHT_PX = 25;
+
+/** Ticks rising from the name underline, one per character cell. */
+const addCombTicks = (page: Raster): Raster =>
+  drawOn(page, (canvas) => {
+    const tickTop = NAME_UNDERLINE_Y - COMB_TICK_HEIGHT_PX;
+    for (
+      let tickX = NAME_UNDERLINE_LEFT + COMB_CELL_WIDTH_PX;
+      tickX < NAME_UNDERLINE_RIGHT;
+      tickX += COMB_CELL_WIDTH_PX
+    ) {
+      drawLine(canvas, [tickX, tickTop], [tickX, NAME_UNDERLINE_Y], { thickness: 3 });
+    }
+  });
 
 const isAllWhite = (image: Raster): boolean => image.data.every((value) => value === WHITE_LEVEL);
 
@@ -233,7 +265,8 @@ describe('extractFormValues', () => {
       status: 'confirmed',
       readDurationMs: reader.durationMs,
     });
-    expect(result.fields[0]?.readings[0]?.engine).toBe('fake');
+    expect(result.fields[0]?.readings[0]).toMatchObject({ engine: 'fake', model: 'fake-model' });
+    expect(result.fields[0]?.readings[0]?.fellBackFrom).toBeUndefined();
     expect(result.durationMs).toBeGreaterThanOrEqual(0);
     expect(reader.fieldTypes).toEqual(['text']);
     expect(result.pages[0]?.imageDataUrl.startsWith('data:image/jpeg;base64,')).toBe(true);
@@ -315,6 +348,23 @@ describe('extractFormValues', () => {
 
     expect(result.fields[0]).toMatchObject({ value, status });
     expect(result.fields[0]?.readings[0]?.text).toBe(reading);
+  });
+
+  it('says which engine a value fell back from', async () => {
+    const blankForm = makeBlankForm();
+    const template = await createTemplateFrom([blankForm]);
+
+    const result = await extract(
+      [writeOnForm(blankForm, 'Chan')],
+      template,
+      createFakeFieldReader({ fellBackFrom: 'omlx-comb' }),
+    );
+
+    expect(result.fields[0]?.readings[0]).toMatchObject({
+      engine: 'fake',
+      model: 'fake-model',
+      fellBackFrom: 'omlx-comb',
+    });
   });
 
   it('sends a field with a line drawn through its block capitals for review, however sure the reader is', async () => {
@@ -422,6 +472,26 @@ describe('extractFormValues', () => {
     expect(result.fields.map((field) => field.pageIndex)).toEqual([0, 1]);
     expect(result.pages).toHaveLength(2);
     expect(result.pages.every((page) => page.isAligned)).toBe(true);
+  });
+
+  it('tells the reader a field is a comb when the blank form prints cell walls across it', async () => {
+    const combForm = addCombTicks(makeBlankForm());
+    const template = await createTemplateFrom([combForm]);
+    const reader = createFakeFieldReader();
+
+    await extract([writeOnForm(combForm, 'Chan')], template, reader);
+
+    expect(reader.combFieldAnswers).toEqual([true]);
+  });
+
+  it('tells the reader a field with a plain underline is not a comb', async () => {
+    const blankForm = makeBlankForm();
+    const template = await createTemplateFrom([blankForm]);
+    const reader = createFakeFieldReader();
+
+    await extract([writeOnForm(blankForm, 'Chan')], template, reader);
+
+    expect(reader.combFieldAnswers).toEqual([false]);
   });
 });
 
@@ -680,6 +750,67 @@ describe('extractFormValues reading fields in parallel', () => {
       expect(result.fields.map((field) => field.key)).toEqual(['name', 'bank']);
     },
   );
+});
+
+describe('extractFormValues steps and box checks', () => {
+  const prepareNameFormExtraction = async (sources: Partial<ExtractionSources> = {}) => {
+    const blankForm = makeBlankForm();
+    const template = await createTemplateFrom([blankForm]);
+    return prepareExtraction([writeOnForm(blankForm, 'Chan')], {
+      template,
+      blankPages: await store.loadBlankPages(template),
+      reader: createFakeFieldReader(),
+      ...sources,
+    });
+  };
+
+  it('tells each step as it starts, in the order the work is done', async () => {
+    const steps: ExtractionStep[] = [];
+
+    const extraction = await prepareNameFormExtraction({
+      onStep: (step) => {
+        steps.push(step);
+      },
+    });
+    const stepsBeforeReading = [...steps];
+    await extraction.readFields();
+
+    expect(stepsBeforeReading).toEqual(['straightening', 'matchingPages', 'liningUp']);
+    expect(steps).toEqual([
+      'straightening',
+      'matchingPages',
+      'liningUp',
+      'checkingBoxes',
+      'readingFields',
+    ]);
+  });
+
+  it('adds what the box classifier saw to each field, without changing the value', async () => {
+    const classifier = createFakeBoxClassifier();
+    const reportedFields: ExtractedField[] = [];
+    const extraction = await prepareNameFormExtraction({ boxClassifier: classifier });
+
+    const result = await extraction.readFields((field) => reportedFields.push(field));
+
+    expect(reportedFields[0]?.boxCheck).toEqual(FAKE_WRITTEN_BOX_CHECK);
+    expect(result.fields[0]).toMatchObject({
+      value: 'Chan Tai Man',
+      status: 'confirmed',
+      boxCheck: FAKE_WRITTEN_BOX_CHECK,
+    });
+    expect(classifier.checkedBoxes).toHaveLength(1);
+  });
+
+  it('still reads every field when the box classifier cannot be loaded', async () => {
+    const extraction = await prepareNameFormExtraction({
+      boxClassifier: createFakeBoxClassifier({ isUnavailable: true }),
+    });
+
+    const result = await extraction.readFields();
+
+    expect(result.fields[0]).toMatchObject({ value: 'Chan Tai Man', status: 'confirmed' });
+    expect(result.fields[0]).not.toHaveProperty('boxCheck');
+  });
 });
 
 describe('extractFormValues lining fields up', () => {

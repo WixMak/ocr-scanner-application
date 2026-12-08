@@ -1,5 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
-import i18next from 'i18next';
+import { screen, within } from '@testing-library/react';
 import { App } from './App';
 import { TEMPLATE_ID, healthyStatus, templateSummary } from './test/fixtures';
 import { mockFetch, respondWith } from './test/mockFetch';
@@ -12,10 +11,6 @@ const mockBackend = (health: unknown = healthyStatus) =>
   });
 
 describe('App', () => {
-  afterEach(async () => {
-    await act(() => i18next.changeLanguage('en'));
-  });
-
   it('shows the template list by default and marks it as the current page', async () => {
     mockBackend();
 
@@ -47,17 +42,6 @@ describe('App', () => {
     renderWithProviders(<App />);
 
     expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
-  });
-
-  it('switches the interface to Simplified Chinese and remembers the choice', async () => {
-    mockBackend();
-    const { user } = renderWithProviders(<App />);
-
-    await user.selectOptions(screen.getByLabelText('Language'), '简体中文');
-
-    expect(await screen.findByRole('heading', { level: 1, name: '模板' })).toBeInTheDocument();
-    expect(document.documentElement.lang).toBe('zh-CN');
-    expect(window.localStorage.getItem('ocr-form-scanner.language')).toBe('zh-CN');
   });
 
   it('names the reading model when it cannot be loaded', async () => {

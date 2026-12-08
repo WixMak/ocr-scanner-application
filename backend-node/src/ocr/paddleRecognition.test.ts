@@ -220,7 +220,7 @@ describe('createPaddleRecognitionEngine', () => {
     return { engine, inputs, requestedPaths };
   };
 
-  it('reads a crop with the model and its dictionary', async () => {
+  it('reads a crop with the model and its dictionary, naming the model file', async () => {
     const { engine, inputs, requestedPaths } = recognizerReading(
       stepsOf([
         [2, 0.9],
@@ -233,6 +233,7 @@ describe('createPaddleRecognitionEngine', () => {
     expect(engine.name).toBe(PADDLE_ENGINE_NAME);
     expect(reading).toEqual({
       engine: PADDLE_ENGINE_NAME,
+      model: 'rec',
       text: '24',
       confidence: expect.closeTo(0.9, 5),
       durationMs: expect.any(Number),

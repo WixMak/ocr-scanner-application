@@ -116,7 +116,7 @@ export const templateSummary: TemplateSummary = {
 };
 
 export const healthyStatus: HealthStatus = {
-  readingModel: { model: 'PP-OCRv5_server_rec_infer.onnx', isAvailable: true },
+  readingModel: { model: 'PP-OCRv6_medium_rec.onnx', isAvailable: true },
 };
 
 export const extractionResult: ExtractionResult = {
@@ -144,8 +144,13 @@ export const extractionResult: ExtractionResult = {
       value: '陈大文',
       confidence: 0.98,
       status: 'confirmed',
-      readings: [{ engine: 'paddle', text: '陈大文', confidence: 0.98 }],
+      readings: [{ engine: 'paddle', model: 'PP-OCRv6_medium_rec', text: '陈大文', confidence: 0.98 }],
       readDurationMs: 2900,
+      boxCheck: {
+        kind: 'written',
+        state: { label: 'normal', confidence: 0.99 },
+        script: { label: 'chinese', confidence: 0.96 },
+      },
     },
     {
       fieldId: phoneField.id,
@@ -158,8 +163,15 @@ export const extractionResult: ExtractionResult = {
       value: '9123 4567',
       confidence: 0.62,
       status: 'review',
-      readings: [{ engine: 'paddle', text: '9123 4567', confidence: 0.62 }],
+      readings: [
+        { engine: 'paddle', model: 'PP-OCRv6_medium_rec', text: '9123 4567', confidence: 0.62 },
+      ],
       readDurationMs: 3420,
+      boxCheck: {
+        kind: 'written',
+        state: { label: 'struck', confidence: 0.81 },
+        script: { label: 'digits', confidence: 0.97 },
+      },
     },
     {
       fieldId: 'field-signed',
@@ -275,9 +287,22 @@ export const toStartedEvent = (result: ExtractionResult): ExtractionProgressEven
 
 export const toFieldEvent = (field: ExtractedField): ExtractionProgressEvent => ({ kind: 'field', field });
 
+export const STEPS_BEFORE_STARTED: ExtractionProgressEvent[] = [
+  { kind: 'step', step: 'straightening' },
+  { kind: 'step', step: 'matchingPages' },
+  { kind: 'step', step: 'liningUp' },
+];
+
+export const STEPS_BEFORE_FIELDS: ExtractionProgressEvent[] = [
+  { kind: 'step', step: 'checkingBoxes' },
+  { kind: 'step', step: 'readingFields' },
+];
+
 /** Every event of a stream that reads the whole result, in the order the server sends them. */
 export const toExtractionEvents = (result: ExtractionResult): ExtractionProgressEvent[] => [
+  ...STEPS_BEFORE_STARTED,
   toStartedEvent(result),
+  ...STEPS_BEFORE_FIELDS,
   ...result.fields.map(toFieldEvent),
   { kind: 'finished', durationMs: result.durationMs },
 ];

@@ -30,7 +30,7 @@ export const PRINTED_INK_MARGIN_PX = 4;
 // Printed horizontal strokes this long are lines (underlines, box borders, comb cells), not
 // letters; vertical ones use MIN_RULE_LENGTH_PX, which already tells comb dividers from letters.
 // The Paddle training data uses the same lengths (paddle_training/crops.py).
-const MIN_PRINTED_HORIZONTAL_LINE_PX = 40;
+export const MIN_PRINTED_HORIZONTAL_LINE_PX = 40;
 // Along a printed line only the line as scanned is erased: ink in the line's margin running this
 // far along it. Shorter ink there is writing touching or crossing the line, and is kept.
 const MIN_SCANNED_LINE_RUN_PX = MIN_RULE_LENGTH_PX;

@@ -1,3 +1,4 @@
+import { CombModelUnavailableError } from '../errors.js';
 import type { Raster } from '../imaging/raster.js';
 import type { FieldType } from '../schemas.js';
 import { allowedCharactersFor } from './allowedCharacters.js';
@@ -34,7 +35,60 @@ export const createSingleEngineFieldReader = ({
   },
 });
 
-const toFieldReadingAtThreshold = (reading: Reading, confidenceThreshold: number): FieldReading => {
+// The comb model reads a date only as separate day, month and year boxes, never with separators.
+const holdsDate = (fieldType: FieldType, { format }: ReadFieldOptions): boolean =>
+  fieldType === 'date' || format?.kind === 'recentDate';
+
+const isReadByCombEngine = (fieldType: FieldType, options: ReadFieldOptions): boolean =>
+  options.isCombField === true && !holdsDate(fieldType, options);
+
+const markFellBackFrom = (engineName: string, fieldReading: FieldReading): FieldReading => ({
+  ...fieldReading,
+  readings: fieldReading.readings.map((reading) => ({ ...reading, fellBackFrom: engineName })),
+});
+
+/**
+ * Reads comb fields with one engine and every other field with another, each as above. Date
+ * fields, and comb fields while the comb engine's server does not answer, go to the other engine;
+ * such a comb field's readings name the comb engine as the one it fell back from.
+ */
+export const createCombRoutedFieldReader = ({
+  combEngine,
+  otherEngine,
+  confidenceThreshold,
+}: {
+  combEngine: CropReader;
+  otherEngine: CropReader;
+  confidenceThreshold: number;
+}): FieldValueReader => {
+  const combReader = createSingleEngineFieldReader({ engine: combEngine, confidenceThreshold });
+  const otherReader = createSingleEngineFieldReader({ engine: otherEngine, confidenceThreshold });
+
+  const readCombField: FieldValueReader['readField'] = async (crop, fieldType, options) => {
+    try {
+      return await combReader.readField(crop, fieldType, options);
+    } catch (error) {
+      if (!(error instanceof CombModelUnavailableError)) {
+        throw error;
+      }
+      return markFellBackFrom(
+        combEngine.name,
+        await otherReader.readField(crop, fieldType, options),
+      );
+    }
+  };
+
+  return {
+    readField: (crop, fieldType, options = {}) => {
+      const readField = isReadByCombEngine(fieldType, options)
+        ? readCombField
+        : otherReader.readField;
+      return readField(crop, fieldType, options);
+    },
+  };
+};
+
+const toFieldReadingAtThreshold =(reading: Reading, confidenceThreshold: number): FieldReading => {
   const isConfident = reading.text !== '' && reading.confidence >= confidenceThreshold;
   return {
     value: reading.text,

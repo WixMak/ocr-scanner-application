@@ -1,4 +1,4 @@
-import type { ExtractedField, FieldType } from '../schemas.js';
+import type { EngineReading, ExtractedField, FieldType } from '../schemas.js';
 
 const WHITESPACE_RUN_PATTERN = /\s+/gu;
 
@@ -16,6 +16,8 @@ export type FieldReadingScore = {
   status: ExtractedField['status'];
   confidence: number;
   readDurationMs: number;
+  /** Which engines and models read the value, to tell their mistakes apart. */
+  readings: EngineReading[];
 };
 
 /** How well a group of fields was read. */
@@ -72,8 +74,20 @@ export const scoreFieldReading = (field: ExtractedField, expectedValue: string):
     status: field.status,
     confidence: field.confidence,
     readDurationMs: field.readDurationMs,
+    readings: field.readings,
   };
 };
+
+const describeEngineReading = ({ engine, model, fellBackFrom }: EngineReading): string => {
+  const readBy = `${engine} (${model})`;
+  return fellBackFrom === undefined ? readBy : `${readBy} after ${fellBackFrom} did not answer`;
+};
+
+/** Which engines and models read a value, such as `read by paddle (PP-OCRv6_medium_rec)`. */
+export const describeReadBy = (readings: readonly EngineReading[]): string =>
+  readings.length === 0
+    ? 'not read'
+    : `read by ${readings.map(describeEngineReading).join(', ')}`;
 
 const safeRatio = (part: number, whole: number): number => (whole === 0 ? 0 : part / whole);
 

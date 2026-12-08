@@ -1,3 +1,4 @@
+import { setImmediate as nextEventLoopTurn } from 'node:timers/promises';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AppError, ERROR_CODES, HTTP_STATUS } from '../errors.js';
@@ -8,7 +9,6 @@ import {
   extractFormValues,
   prepareExtraction,
   type ExtractionSources,
-  type PreparedExtraction,
 } from '../services/formProcessing.js';
 import type { AppDependencies } from './dependencies.js';
 import { createEventStream, NDJSON_CONTENT_TYPE, type EventStream } from './eventStream.js';
@@ -30,7 +30,7 @@ type ExtractionRequest = {
 
 export const registerExtractionRoutes = (
   app: FastifyInstance,
-  { settings, store, reader, fieldAligner }: AppDependencies,
+  { settings, store, reader, fieldAligner, boxClassifier }: AppDependencies,
 ): void => {
   const readExtractionRequest = async (request: FastifyRequest): Promise<ExtractionRequest> => {
     const form = await readMultipartForm(request, settings.maxUploadBytes);
@@ -46,6 +46,7 @@ export const registerExtractionRoutes = (
         fieldReadConcurrency: settings.fieldReadConcurrency,
         fieldAligner,
         shouldShowStraighteningPreview: settings.showStraighteningPreview,
+        boxClassifier,
       },
     };
   };
@@ -55,11 +56,30 @@ export const registerExtractionRoutes = (
     return extractFormValues(pageImages, sources);
   });
 
-  // A scan that cannot be used fails before the stream starts, so it is still an HTTP error.
+  // An upload that cannot be read is still an HTTP error. The stream starts before the scan is
+  // straightened, so its steps can be shown; a scan that cannot be used then ends it as failed.
   app.post('/api/extractions/stream', async (request, reply) => {
     const { pageImages, sources } = await readExtractionRequest(request);
-    const extraction = await prepareExtraction(pageImages, sources);
     const events = createEventStream<ExtractionEvent>();
+    void streamExtraction({ pageImages, sources }, events, request.log);
+    return reply.type(NDJSON_CONTENT_TYPE).send(events.stream);
+  });
+};
+
+const streamExtraction = async (
+  { pageImages, sources }: ExtractionRequest,
+  events: EventStream<ExtractionEvent>,
+  log: FastifyBaseLogger,
+): Promise<void> => {
+  try {
+    // Each step blocks the event loop while it runs, so the step is let out to the client first.
+    const extraction = await prepareExtraction(pageImages, {
+      ...sources,
+      onStep: async (step) => {
+        events.send({ kind: 'step', step });
+        await nextEventLoopTurn();
+      },
+    });
     events.send({
       kind: 'started',
       templateId: sources.template.id,
@@ -67,17 +87,6 @@ export const registerExtractionRoutes = (
       pages: extraction.pages,
       fields: extraction.fields,
     });
-    void streamFieldReads(extraction, events, request.log);
-    return reply.type(NDJSON_CONTENT_TYPE).send(events.stream);
-  });
-};
-
-const streamFieldReads = async (
-  extraction: PreparedExtraction,
-  events: EventStream<ExtractionEvent>,
-  log: FastifyBaseLogger,
-): Promise<void> => {
-  try {
     const result = await extraction.readFields((field) => events.send({ kind: 'field', field }));
     events.send({ kind: 'finished', durationMs: result.durationMs });
   } catch (error) {

@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PageSize, TemplateField } from '../../api/schemas';
-import { groupByPage, pageAt } from '../../utils/pages';
+import { pageAt } from '../../utils/pages';
 import { toImageSize } from './boxGeometry';
 import { FieldEditorRow } from './FieldEditorRow';
 import type { FieldKeyProblem } from './templateValidation';
@@ -14,6 +14,7 @@ type FieldEditorPanelProps = {
   selectedFieldId: string | null;
   addedFieldId: string | null;
   pages: PageSize[];
+  currentPageIndex: number;
   actions: FieldEditorActions;
 };
 
@@ -24,11 +25,12 @@ export const FieldEditorPanel = ({
   selectedFieldId,
   addedFieldId,
   pages,
+  currentPageIndex,
   actions,
 }: FieldEditorPanelProps) => {
   const { t } = useTranslation('templates');
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const isMultiPage = pages.length > 1;
+  const fieldsOnPage = fields.filter((field) => field.pageIndex === currentPageIndex);
   const choiceFields = fields.filter((field) => field.fieldType === 'choice');
 
   const rowActions: FieldEditorActions = {
@@ -39,51 +41,35 @@ export const FieldEditorPanel = ({
     },
   };
 
-  const renderRows = (rowFields: TemplateField[]) => (
-    <ul className="field-list">
-      {rowFields.map((field) => (
-        <FieldEditorRow
-          key={field.id}
-          field={field}
-          problems={{
-            key: keyProblems.get(field.id),
-            hasWrongDigitLengths: digitLengthProblemFieldIds.has(field.id),
-          }}
-          choiceFields={choiceFields}
-          isSelected={field.id === selectedFieldId}
-          shouldFocusKey={field.id === addedFieldId}
-          imageSize={toImageSize(pageAt(pages, field.pageIndex))}
-          actions={rowActions}
-        />
-      ))}
-    </ul>
-  );
-
-  const renderPageGroups = () =>
-    groupByPage(fields, pages.length).map((group) => (
-      <section
-        key={group.pageIndex}
-        className="field-group"
-        aria-labelledby={`field-group-${group.pageIndex}`}
-      >
-        <h3 id={`field-group-${group.pageIndex}`} className="field-group__heading">
-          {t('common:pages.page', { number: group.pageIndex + 1 })}
-        </h3>
-        {renderRows(group.items)}
-      </section>
-    ));
-
   const renderFields = () => {
-    if (fields.length === 0) {
+    if (fieldsOnPage.length === 0) {
       return <p className="empty-state">{t('editor.noFields')}</p>;
     }
-    return isMultiPage ? renderPageGroups() : renderRows(fields);
+    return (
+      <ul className="field-list">
+        {fieldsOnPage.map((field) => (
+          <FieldEditorRow
+            key={field.id}
+            field={field}
+            problems={{
+              key: keyProblems.get(field.id),
+              hasWrongDigitLengths: digitLengthProblemFieldIds.has(field.id),
+            }}
+            choiceFields={choiceFields}
+            isSelected={field.id === selectedFieldId}
+            shouldFocusKey={field.id === addedFieldId}
+            imageSize={toImageSize(pageAt(pages, field.pageIndex))}
+            actions={rowActions}
+          />
+        ))}
+      </ul>
+    );
   };
 
   return (
     <section className="panel editor__fields" aria-labelledby="editor-fields-heading">
       <h2 id="editor-fields-heading" ref={headingRef} tabIndex={-1} className="panel__title">
-        {t('editor.fieldsHeading', { count: fields.length })}
+        {t('editor.fieldsHeading', { count: fieldsOnPage.length })}
       </h2>
       {renderFields()}
     </section>

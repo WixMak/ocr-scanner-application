@@ -1,3 +1,4 @@
+import { parse } from 'node:path';
 import { PaddleModelUnavailableError } from '../errors.js';
 import { cv } from '../imaging/openCv.js';
 import { fromMat, isEmptyRaster, toMat, withMatScope, type Raster } from '../imaging/raster.js';
@@ -186,6 +187,7 @@ export const createPaddleRecognitionEngine = ({
   dictionaryPath,
   loadRecognizer,
 }: PaddleRecognitionEngineOptions): CropReader => {
+  const modelName = parse(modelPath).name;
   const getRecognizer = async (): Promise<PaddleRecognizer> => {
     try {
       return await loadRecognizer({ modelPath, dictionaryPath });
@@ -198,6 +200,7 @@ export const createPaddleRecognitionEngine = ({
     const startedAt = startTimer();
     const toReading = ({ text, confidence }: { text: string; confidence: number }): Reading => ({
       engine: PADDLE_ENGINE_NAME,
+      model: modelName,
       text,
       confidence,
       durationMs: millisecondsSince(startedAt),

@@ -40,12 +40,16 @@ Filled forms are never written to disk. Only templates (JSON + the blank form im
   `backend-node/models/paddle/` (not in git):
   ```sh
   cd backend-node/models/paddle
-  curl -LO https://media.githubusercontent.com/media/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/main/recognition/PP-OCRv5_server_rec_infer.onnx
-  curl -LO https://raw.githubusercontent.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/main/recognition/ppocrv5_dict.txt
+  curl -LO https://media.githubusercontent.com/media/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/main/recognition/PP-OCRv6_medium_rec.onnx
+  curl -LO https://raw.githubusercontent.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/main/recognition/ppocrv6_dict.txt
   ```
   To use a fine-tuned model, export it from PaddleOCR, convert it with `paddle2onnx`, and point
   `OCR_PADDLE_MODEL_PATH` and `OCR_PADDLE_DICTIONARY_PATH` at it. Score it with
   `npm run score-reading`.
+- Optional, Apple Silicon only: an [oMLX](https://github.com/jundot/omlx) server running the
+  fine-tuned PaddleOCR-VL comb model, deployed with its package's `scripts/deploy_omlx.py`. Comb
+  fields are read by it when `OCR_COMB_OMLX_URL` and `OCR_COMB_OMLX_MODEL` are set. Date fields,
+  and comb fields while the server does not answer, are read by the PaddleOCR model instead.
 
 ## Run it
 
@@ -78,8 +82,12 @@ Set these as environment variables or in `backend/.env`:
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `OCR_PADDLE_MODEL_PATH` | `backend-node/models/paddle/PP-OCRv5_server_rec_infer.onnx` | PaddleOCR recognition model that reads labels and filled-in values |
-| `OCR_PADDLE_DICTIONARY_PATH` | `backend-node/models/paddle/ppocrv5_dict.txt` | The character dictionary that model was trained with |
+| `OCR_PADDLE_MODEL_PATH` | `backend-node/models/paddle/PP-OCRv6_medium_rec.onnx` | PaddleOCR recognition model that reads labels and filled-in values |
+| `OCR_PADDLE_DICTIONARY_PATH` | `backend-node/models/paddle/ppocrv6_dict.txt` | The character dictionary that model was trained with |
+| `OCR_COMB_OMLX_URL` | not set | Base URL of an oMLX server, such as `http://127.0.0.1:8765`, whose model reads comb fields (one box per character). When not set, the PaddleOCR model above reads them. Set this and `OCR_COMB_OMLX_MODEL`, or neither |
+| `OCR_COMB_OMLX_MODEL` | not set | The oMLX model id of the comb model, such as `paddleocr-vl-empf-2026-12-07.1` |
+| `OCR_COMB_OMLX_API_KEY` | not set | The oMLX API key, when the server asks for one |
+| `OCR_BOX_CLASSIFIER_MODEL_DIR` | `backend-node/models/box-classifier` | Folder with `box-classifier.onnx` and `box-classifier.json`. Its answer is shown beside each field as `boxCheck` and changes nothing; without the model, fields have no `boxCheck` |
 | `OCR_CONFIDENCE_THRESHOLD` | `0.85` | Below this, a value is flagged for review |
 | `OCR_DATA_DIR` | `backend/data` | Template storage |
 | `OCR_MAX_UPLOAD_BYTES` | `20971520` | Upload size limit |
@@ -130,19 +138,22 @@ Example extraction response (trimmed):
     {
       "key": "phone", "value": "9123 4567", "status": "confirmed", "confidence": 0.99,
       "readDurationMs": 3420,
-      "readings": [{ "engine": "paddle", "text": "9123 4567", "confidence": 0.99 }]
+      "readings": [{ "engine": "paddle", "model": "PP-OCRv6_medium_rec", "text": "9123 4567", "confidence": 0.99 }]
     }
   ]
 }
 ```
 
-The stream sends the pages and fields to read first, then each field as soon as it is read (in the
-order the reads finish), then the total time. A scan that can't be used, such as one missing a form
-page, is still an HTTP error; a failure after the stream has started ends it with a `failed` event:
+The stream sends each step as it starts (`straightening`, `matchingPages`, `liningUp`, then
+`checkingBoxes` and `readingFields`), the pages and fields to read once the scan is lined up, each
+field as soon as it is read (in the order the reads finish), then the total time. An upload that
+can't be read, such as an unsupported file, is still an HTTP error. Anything after that, such as a
+scan missing a form page, ends the stream with a `failed` event:
 
 ```text
+{"kind":"step","step":"straightening"}
 {"kind":"started","templateId":"…","templateName":"…","pages":[…],"fields":[{"fieldId":"…","key":"phone",…}]}
-{"kind":"field","field":{"key":"phone","value":"9123 4567","status":"confirmed",…}}
+{"kind":"field","field":{"key":"phone","value":"9123 4567","status":"confirmed","boxCheck":{"kind":"written","state":{"label":"normal","confidence":0.99},"script":{"label":"digits","confidence":0.97}},…}}
 {"kind":"finished","durationMs":8150}
 {"kind":"failed","status":503,"error":{"code":"ocr_engine_unavailable","message":"…"}}
 ```

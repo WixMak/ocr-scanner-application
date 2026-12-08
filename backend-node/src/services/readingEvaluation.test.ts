@@ -1,6 +1,7 @@
-import type { ExtractedField, FieldStatus, FieldType } from '../schemas.js';
+import type { EngineReading, ExtractedField, FieldStatus, FieldType } from '../schemas.js';
 import {
   countEditDistance,
+  describeReadBy,
   normaliseForComparison,
   scoreFieldReading,
   summariseReadings,
@@ -12,6 +13,7 @@ type ReadFieldOptions = {
   fieldType?: FieldType;
   status?: FieldStatus;
   readDurationMs?: number;
+  readings?: EngineReading[];
 };
 
 const makeReadField = ({
@@ -19,6 +21,7 @@ const makeReadField = ({
   fieldType = 'text',
   status = 'confirmed',
   readDurationMs = 400,
+  readings = [],
 }: ReadFieldOptions): ExtractedField => ({
   fieldId: 'bank-no',
   key: 'bankNo',
@@ -30,7 +33,7 @@ const makeReadField = ({
   value,
   confidence: 0.9,
   status,
-  readings: [],
+  readings,
   readDurationMs,
 });
 
@@ -86,6 +89,46 @@ describe('scoreFieldReading', () => {
     const score = scoreFieldReading(makeReadField({ value: '', status: 'empty' }), '');
 
     expect(score).toMatchObject({ isExact: true, expectedLength: 0 });
+  });
+
+  it('keeps which engines read the value', () => {
+    const readings = [{ engine: 'paddle', model: 'PP-OCRv6_medium_rec', text: '024', confidence: 0.9 }];
+
+    const score = scoreFieldReading(makeReadField({ value: '024', readings }), '024');
+
+    expect(score.readings).toEqual(readings);
+  });
+});
+
+describe('describeReadBy', () => {
+  const OMLX_READING = {
+    engine: 'omlx-comb',
+    model: 'paddleocr-vl-empf-2026-12-07.1',
+    text: '0234',
+    confidence: 0.98,
+  };
+  const PADDLE_READING = { engine: 'paddle', model: 'PP-OCRv6_medium_rec', text: '0234', confidence: 0.9 };
+
+  it('names the engine and model that read the value', () => {
+    expect(describeReadBy([OMLX_READING])).toBe(
+      'read by omlx-comb (paddleocr-vl-empf-2026-12-07.1)',
+    );
+  });
+
+  it('says which engine did not answer when the value fell back', () => {
+    expect(describeReadBy([{ ...PADDLE_READING, fellBackFrom: 'omlx-comb' }])).toBe(
+      'read by paddle (PP-OCRv6_medium_rec) after omlx-comb did not answer',
+    );
+  });
+
+  it('lists every engine that read the value', () => {
+    expect(describeReadBy([OMLX_READING, PADDLE_READING])).toBe(
+      'read by omlx-comb (paddleocr-vl-empf-2026-12-07.1), paddle (PP-OCRv6_medium_rec)',
+    );
+  });
+
+  it('says a value nobody read was not read', () => {
+    expect(describeReadBy([])).toBe('not read');
   });
 });
 

@@ -13,7 +13,6 @@ import {
 const MODEL_FILE_NAME = 'box-classifier.onnx';
 const METADATA_FILE_NAME = 'box-classifier.json';
 const INPUT_NAME = 'image';
-const HEAD_NAMES = ['state', 'script', 'tick'] as const;
 const BATCH_SIZE = 1;
 const GREY_CHANNEL_COUNT = 1;
 // Several fields are classified at once, so each run keeps to one thread, as box-classifier does.
@@ -22,7 +21,7 @@ const THREADS_PER_RUN = 1;
 const loadedModels = new Map<string, Promise<BoxClassifierModel>>();
 
 const readHeadScores = (outputs: Record<string, { data: unknown }>, modelPath: string): HeadScores => {
-  const readHead = (headName: (typeof HEAD_NAMES)[number]): Float32Array => {
+  const readHead = (headName: keyof HeadScores): Float32Array => {
     const scores = outputs[headName]?.data;
     if (!(scores instanceof Float32Array)) {
       throw new Error(`The model '${modelPath}' gave no '${headName}' scores.`);

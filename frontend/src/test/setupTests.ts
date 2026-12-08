@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom';
 import { initI18n } from '../i18n';
 
-void initI18n('en');
+void initI18n();
 
 // jsdom has no PointerEvent; without it Testing Library drops clientX/pointerId from pointer events.
 class TestPointerEvent extends MouseEvent {

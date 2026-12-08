@@ -1,11 +1,18 @@
+import { jest } from '@jest/globals';
 import { readSettings } from '../config.js';
 import { createRaster } from '../imaging/raster.js';
-import { PADDLE_ENGINE_NAME, type PaddleRecognizer } from '../ocr/paddleRecognition.js';
+import { OMLX_COMB_ENGINE_NAME } from '../ocr/omlxRecognition.js';
+import {
+  PADDLE_ENGINE_NAME,
+  type PaddleModelPaths,
+  type PaddleRecognizer,
+} from '../ocr/paddleRecognition.js';
 import { createTempDataDir } from '../test/testApp.js';
 import {
   createDefaultDependencies,
   createFieldValueReader,
   createPaddleEngine,
+  createReadingEngines,
   createReadingModelCheck,
 } from './dependencies.js';
 
@@ -20,6 +27,43 @@ const recognizerReadingSeven: PaddleRecognizer = {
 
 const failToLoad = async (): Promise<PaddleRecognizer> => {
   throw new Error('no such file');
+};
+
+const MAIN_MODEL_PATHS: PaddleModelPaths = {
+  modelPath: '/main/rec.onnx',
+  dictionaryPath: '/main/dict.txt',
+};
+const MAIN_MODEL_SETTINGS = {
+  OCR_PADDLE_MODEL_PATH: MAIN_MODEL_PATHS.modelPath,
+  OCR_PADDLE_DICTIONARY_PATH: MAIN_MODEL_PATHS.dictionaryPath,
+};
+const COMB_MODEL_SETTINGS = {
+  ...MAIN_MODEL_SETTINGS,
+  OCR_COMB_OMLX_URL: 'http://127.0.0.1:8765',
+  OCR_COMB_OMLX_MODEL: 'paddleocr-vl-empf-2026-12-07.1',
+};
+
+const answerCombReads = () =>
+  jest.spyOn(globalThis, 'fetch').mockImplementation(
+    async () =>
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '024' }, logprobs: { content: [{ logprob: -0.01 }] } }],
+        }),
+      ),
+  );
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+const recordRequestedPaths = () => {
+  const requestedPaths: PaddleModelPaths[] = [];
+  const loadRecognizer = async (paths: PaddleModelPaths): Promise<PaddleRecognizer> => {
+    requestedPaths.push(paths);
+    return recognizerReadingSeven;
+  };
+  return { requestedPaths, loadRecognizer };
 };
 
 describe('createPaddleEngine', () => {
@@ -58,6 +102,55 @@ describe('createFieldValueReader', () => {
       code: 'ocr_engine_unavailable',
     });
   });
+
+  it('reads a comb field with the main model while no comb model is set', async () => {
+    const { requestedPaths, loadRecognizer } = recordRequestedPaths();
+    const reader = createFieldValueReader(readSettings(MAIN_MODEL_SETTINGS), loadRecognizer);
+
+    const reading = await reader.readField(CROP, 'number', { isCombField: true });
+
+    expect(reading.readings.map((engineReading) => engineReading.engine)).toEqual([PADDLE_ENGINE_NAME]);
+    expect(requestedPaths).toEqual([MAIN_MODEL_PATHS]);
+  });
+
+  it('reads a comb field with the oMLX comb model and any other field with the main model', async () => {
+    const fetchSpy = answerCombReads();
+    const { requestedPaths, loadRecognizer } = recordRequestedPaths();
+    const reader = createFieldValueReader(readSettings(COMB_MODEL_SETTINGS), loadRecognizer);
+
+    const combReading = await reader.readField(CROP, 'number', { isCombField: true });
+    const otherReading = await reader.readField(CROP, 'text', { isCombField: false });
+
+    expect(combReading).toMatchObject({ value: '024', status: 'confirmed' });
+    expect(combReading.readings.map((engineReading) => engineReading.engine)).toEqual([
+      OMLX_COMB_ENGINE_NAME,
+    ]);
+    expect(otherReading.readings.map((engineReading) => engineReading.engine)).toEqual([
+      PADDLE_ENGINE_NAME,
+    ]);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(requestedPaths).toEqual([MAIN_MODEL_PATHS]);
+  });
+});
+
+describe('createReadingEngines', () => {
+  it('warms up only the main model while no comb model is set', () => {
+    const engines = createReadingEngines(readSettings({}));
+
+    expect(engines.map((engine) => engine.name)).toEqual([PADDLE_ENGINE_NAME]);
+  });
+
+  it('warms up the oMLX comb model too once it is set', async () => {
+    const fetchSpy = answerCombReads();
+    const { requestedPaths, loadRecognizer } = recordRequestedPaths();
+    const engines = createReadingEngines(readSettings(COMB_MODEL_SETTINGS), loadRecognizer);
+
+    await Promise.all(engines.map((engine) => engine.read(CROP)));
+
+    expect(engines.map((engine) => engine.name)).toEqual([PADDLE_ENGINE_NAME, OMLX_COMB_ENGINE_NAME]);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    expect(requestedPaths).toEqual([MAIN_MODEL_PATHS]);
+  });
 });
 
 describe('createReadingModelCheck', () => {
@@ -75,6 +168,17 @@ describe('createReadingModelCheck', () => {
 
     expect(await isReadingModelReady()).toBe(false);
   });
+
+  it('stays ready while the oMLX comb server is down, since comb fields fall back', async () => {
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed'));
+    const isReadingModelReady = createReadingModelCheck(
+      readSettings(COMB_MODEL_SETTINGS),
+      async () => recognizerReadingSeven,
+    );
+
+    expect(await isReadingModelReady()).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });
 
 describe('createDefaultDependencies', () => {
@@ -86,6 +190,7 @@ describe('createDefaultDependencies', () => {
       expect(await dependencies.store.listSummaries()).toEqual([]);
       expect(dependencies.printedTextReader.name).toBe(PADDLE_ENGINE_NAME);
       expect(dependencies.detector.detectFields).toEqual(expect.any(Function));
+      expect(dependencies.boxClassifier.checkWrittenBox).toEqual(expect.any(Function));
       await dependencies.fieldAligner.close();
     } finally {
       cleanUp();

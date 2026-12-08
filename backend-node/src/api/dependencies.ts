@@ -1,6 +1,9 @@
 import { getSettings, type Settings } from '../config.js';
 import { createWorkerFieldAligner, type FieldAligner } from '../imaging/fieldAlignmentPool.js';
-import { createSingleEngineFieldReader } from '../ocr/fieldReaders.js';
+import { createBoxClassifier, type BoxClassifier } from '../ocr/boxClassifier.js';
+import { loadBoxClassifierModel } from '../ocr/boxClassifierModel.js';
+import { createCombRoutedFieldReader, createSingleEngineFieldReader } from '../ocr/fieldReaders.js';
+import { createOmlxRecognitionEngine, type OmlxConnection } from '../ocr/omlxRecognition.js';
 import { loadPaddleRecognizer } from '../ocr/paddleModel.js';
 import {
   createPaddleRecognitionEngine,
@@ -20,6 +23,8 @@ export type AppDependencies = {
   printedTextReader: CropReader;
   reader: FieldValueReader;
   fieldAligner: FieldAligner;
+  /** Checks each field box for display only; see `ExtractionSources.boxClassifier`. */
+  boxClassifier: BoxClassifier;
   /** Whether the reading model and its dictionary can be loaded. */
   isReadingModelReady: () => Promise<boolean>;
 };
@@ -29,6 +34,17 @@ const toPaddleModelPaths = (settings: Settings): PaddleModelPaths => ({
   dictionaryPath: settings.paddleDictionaryPath,
 });
 
+const toCombOmlxConnection = ({
+  combOmlxUrl,
+  combOmlxModel,
+  combOmlxApiKey,
+}: Settings): OmlxConnection | undefined => {
+  if (combOmlxUrl === undefined || combOmlxModel === undefined) {
+    return undefined;
+  }
+  return { url: combOmlxUrl, model: combOmlxModel, apiKey: combOmlxApiKey };
+};
+
 /** Reads handwritten values, and the printed labels and headings of a blank form. */
 export const createPaddleEngine = (
   settings: Settings,
@@ -36,15 +52,40 @@ export const createPaddleEngine = (
 ): CropReader =>
   createPaddleRecognitionEngine({ ...toPaddleModelPaths(settings), loadRecognizer });
 
+/** Reads comb fields, when an oMLX server for them is set. */
+const createCombEngine = (settings: Settings): CropReader | undefined => {
+  const connection = toCombOmlxConnection(settings);
+  return connection === undefined ? undefined : createOmlxRecognitionEngine(connection);
+};
+
+/** The engines that read field values, to load before the first form. */
+export const createReadingEngines = (
+  settings: Settings,
+  loadRecognizer: LoadRecognizer = loadPaddleRecognizer,
+): CropReader[] => {
+  const combEngine = createCombEngine(settings);
+  const engine = createPaddleEngine(settings, loadRecognizer);
+  return combEngine === undefined ? [engine] : [engine, combEngine];
+};
+
+/** Comb fields are read by the oMLX comb model when one is set, and with the main model until then. */
 export const createFieldValueReader = (
   settings: Settings,
   loadRecognizer: LoadRecognizer = loadPaddleRecognizer,
-): FieldValueReader =>
-  createSingleEngineFieldReader({
-    engine: createPaddleEngine(settings, loadRecognizer),
-    confidenceThreshold: settings.confidenceThreshold,
-  });
+): FieldValueReader => {
+  const engine = createPaddleEngine(settings, loadRecognizer);
+  const combEngine = createCombEngine(settings);
+  const { confidenceThreshold } = settings;
+  if (combEngine === undefined) {
+    return createSingleEngineFieldReader({ engine, confidenceThreshold });
+  }
+  return createCombRoutedFieldReader({ combEngine, otherEngine: engine, confidenceThreshold });
+};
 
+/**
+ * Ready when the main model loads. The comb model is left out: comb fields fall back to the main
+ * model while its server is down, and the startup warm-up logs whether it answered.
+ */
 export const createReadingModelCheck =
   (settings: Settings, loadRecognizer: LoadRecognizer = loadPaddleRecognizer) =>
   async (): Promise<boolean> => {
@@ -63,5 +104,9 @@ export const createDefaultDependencies = (settings: Settings = getSettings()): A
   printedTextReader: createPaddleEngine(settings),
   reader: createFieldValueReader(settings),
   fieldAligner: createWorkerFieldAligner({ workerCount: settings.alignmentWorkerCount }),
+  boxClassifier: createBoxClassifier({
+    modelDir: settings.boxClassifierModelDir,
+    loadModel: loadBoxClassifierModel,
+  }),
   isReadingModelReady: createReadingModelCheck(settings),
 });

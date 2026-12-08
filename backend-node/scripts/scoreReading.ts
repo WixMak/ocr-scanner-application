@@ -10,9 +10,10 @@
  * would check them) and the read time. Run it before and after changing how fields are read: a
  * change is only an improvement if no field type gets worse.
  *
- * The PaddleOCR model named by `OCR_PADDLE_MODEL_PATH` reads the fields. Fields are read
- * `OCR_FIELD_READ_CONCURRENCY` at a time and lined up on `OCR_ALIGNMENT_WORKER_COUNT` worker
- * threads, as in the app.
+ * The PaddleOCR model named by `OCR_PADDLE_MODEL_PATH` reads the fields, and the oMLX comb model
+ * reads comb fields when `OCR_COMB_OMLX_*` is set; each wrong value says which one read it. Fields
+ * are read `OCR_FIELD_READ_CONCURRENCY` at a time and lined up on `OCR_ALIGNMENT_WORKER_COUNT`
+ * worker threads, as in the app.
  *
  * Run from backend/:
  *     npm run score-reading                        # every case
@@ -27,6 +28,7 @@ import dayjs from 'dayjs';
 import { createDefaultDependencies } from '../src/api/dependencies.js';
 import { getSettings } from '../src/config.js';
 import {
+  describeReadBy,
   summariseReadings,
   summariseReadingsByFieldType,
   type FieldReadingScore,
@@ -99,7 +101,8 @@ const printCaseTimes = (caseScores: ReadingCaseScore[]): void => {
 const describeMistake = (caseName: string, score: FieldReadingScore): string =>
   `  ${caseName.padEnd(CASE_COLUMN_WIDTH)}${score.key.slice(0, KEY_COLUMN_WIDTH - 1).padEnd(KEY_COLUMN_WIDTH)}` +
   `${score.status.padEnd(STATUS_COLUMN_WIDTH)}expected ${JSON.stringify(score.expected)}, ` +
-  `read ${JSON.stringify(score.actual)} (confidence ${score.confidence})`;
+  `read ${JSON.stringify(score.actual)} (confidence ${score.confidence}), ` +
+  describeReadBy(score.readings);
 
 const printMistakes = (caseScores: ReadingCaseScore[]): void => {
   const mistakes = caseScores.flatMap((caseScore) =>

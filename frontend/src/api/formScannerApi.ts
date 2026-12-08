@@ -68,8 +68,9 @@ export const deleteTemplate = (templateId: string): Promise<void> =>
   });
 
 /**
- * Reports the pages first, then each field as soon as it is read, then the total time. A failure
- * part-way, or a stream that stops before the end, is thrown as an `ApiError`.
+ * Reports each step as it starts, the pages once lined up, each field as soon as it is read, then
+ * the total time. A failure part-way, or a stream that stops before the end, is thrown as an
+ * `ApiError`.
  */
 export const streamFormExtraction = async (
   { templateId, file }: ExtractionRequest,

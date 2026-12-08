@@ -3,9 +3,11 @@ import { StatusBadge } from '../../components/StatusBadge';
 import {
   extractedValueInputId,
   formatProblemToShow,
+  modelLabelKey,
   signatureStateKey,
   type ExtractedFieldView,
 } from './extractionView';
+import { ModelBadge } from './ModelBadge';
 
 type ExtractedFieldRowProps = {
   field: ExtractedFieldView;
@@ -28,6 +30,9 @@ export const ExtractedFieldRow = ({
   const isSignature = field.fieldType === 'signature';
   const shownValue = isSignature ? t(signatureStateKey(field)) : field.displayValue;
   const shownFormatProblem = formatProblemToShow(field);
+  const fallenBackReadings = field.readings.flatMap(({ engine, fellBackFrom }) =>
+    fellBackFrom === undefined ? [] : [{ engine, fellBackFrom }],
+  );
 
   return (
     <li className={`extracted-row extracted-row--${field.displayStatus}`}>
@@ -35,7 +40,12 @@ export const ExtractedFieldRow = ({
         <label htmlFor={inputId} className="extracted-row__label">
           {field.label || field.key}
         </label>
-        <StatusBadge status={field.displayStatus} />
+        <span className="extracted-row__badges">
+          {field.readings.map((reading) => (
+            <ModelBadge key={reading.engine} reading={reading} />
+          ))}
+          <StatusBadge status={field.displayStatus} />
+        </span>
       </div>
       <img
         className="extracted-row__crop"
@@ -61,30 +71,15 @@ export const ExtractedFieldRow = ({
         {field.readings.length > 0 && (
           <span>{t('result.readTime', { duration: formatDuration(field.readDurationMs) })}</span>
         )}
+        {fallenBackReadings.map(({ engine, fellBackFrom }) => (
+          <span key={engine} className="extracted-row__format-problem">
+            {t('result.fellBack', {
+              skippedModel: t(modelLabelKey(fellBackFrom), { defaultValue: fellBackFrom }),
+              model: t(modelLabelKey(engine), { defaultValue: engine }),
+            })}
+          </span>
+        ))}
       </p>
-      {field.readings.length > 0 && (
-        <details className="extracted-row__readings">
-          <summary>{t('result.readingsSummary', { count: field.readings.length })}</summary>
-          <table className="readings-table">
-            <thead>
-              <tr>
-                <th scope="col">{t('result.readingsColumns.engine')}</th>
-                <th scope="col">{t('result.readingsColumns.text')}</th>
-                <th scope="col">{t('result.readingsColumns.confidence')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {field.readings.map((reading) => (
-                <tr key={reading.engine}>
-                  <td>{reading.engine}</td>
-                  <td>{reading.text || t('result.noValue')}</td>
-                  <td className="data-table__numeric">{formatConfidence(reading.confidence)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </details>
-      )}
     </li>
   );
 };

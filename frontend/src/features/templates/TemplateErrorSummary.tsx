@@ -1,3 +1,5 @@
+import type { MouseEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import type { TemplateField } from '../../api/schemas';
 import { fieldKeyInputId } from './FieldEditorRow';
@@ -10,14 +12,24 @@ type TemplateErrorSummaryProps = {
   validation: TemplateValidation;
   fields: TemplateField[];
   nameInputId: string;
+  onShowField: (fieldId: string) => void;
 };
 
 export const TemplateErrorSummary = ({
   validation,
   fields,
   nameInputId,
+  onShowField,
 }: TemplateErrorSummaryProps) => {
   const { t } = useTranslation('templates');
+
+  // The field's input only exists while its page is shown, so switch page before focusing it.
+  const showFieldInput = (event: MouseEvent<HTMLAnchorElement>, fieldId: string, inputId: string) => {
+    event.preventDefault();
+    flushSync(() => onShowField(fieldId));
+    document.getElementById(inputId)?.focus();
+  };
+
   const fieldProblems = fields.flatMap((field) => {
     const problem = validation.keyProblems.get(field.id);
     return problem ? [{ field, problem }] : [];
@@ -47,14 +59,20 @@ export const TemplateErrorSummary = ({
         )}
         {fieldProblems.map(({ field, problem }) => (
           <li key={field.id}>
-            <a href={`#${fieldKeyInputId(field.id)}`}>
+            <a
+              href={`#${fieldKeyInputId(field.id)}`}
+              onClick={(event) => showFieldInput(event, field.id, fieldKeyInputId(field.id))}
+            >
               {t(`validation.summaryKey.${problem}`, { name: describeField(field) })}
             </a>
           </li>
         ))}
         {fieldsWithDigitLengthProblems.map((field) => (
           <li key={`${field.id}-digit-lengths`}>
-            <a href={`#${fieldFormatInputId(field.id)}`}>
+            <a
+              href={`#${fieldFormatInputId(field.id)}`}
+              onClick={(event) => showFieldInput(event, field.id, fieldFormatInputId(field.id))}
+            >
               {t('validation.summaryDigitLengths', { name: describeField(field) })}
             </a>
           </li>

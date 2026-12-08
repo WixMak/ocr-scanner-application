@@ -552,7 +552,7 @@ describe('TemplateEditorPage — multi-page form', () => {
     await screen.findByText(/Detected 3 fields/);
   };
 
-  it('shows one page at a time and groups the fields by page', async () => {
+  it('shows one page at a time with only that page\'s fields in the list', async () => {
     mockTwoPageBackend();
     const { user } = renderWithProviders(<TemplateEditorPage />);
     await uploadTwoPageForm(user);
@@ -563,7 +563,9 @@ describe('TemplateEditorPage — multi-page form', () => {
       screen.getByRole('img', { name: 'Blank form page 1 of 2 with the detected field areas outlined' }),
     ).toHaveAttribute('src', `/api/templates/drafts/${DRAFT_ID}/pages/0/image`);
     expect(screen.queryByRole('button', { name: 'Field box: Signature (signature), Text' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 3, name: 'Page 2' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '2 fields' })).toBeInTheDocument();
+    expect(getFieldRow('姓名 Full Name')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Signature' })).not.toBeInTheDocument();
 
     await user.click(within(pageSwitcher).getByRole('button', { name: 'Page 2' }));
 
@@ -576,20 +578,25 @@ describe('TemplateEditorPage — multi-page form', () => {
     expect(
       screen.queryByRole('button', { name: 'Field box: 姓名 Full Name (full_name), Text' }),
     ).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '1 field' })).toBeInTheDocument();
+    expect(getFieldRow('Signature')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: '姓名 Full Name' })).not.toBeInTheDocument();
   });
 
-  it('jumps to the page of a field chosen in the list', async () => {
+  it('jumps to a field on another page from the error summary', async () => {
     mockTwoPageBackend();
     const { user } = renderWithProviders(<TemplateEditorPage />);
     await uploadTwoPageForm(user);
+    const pageSwitcher = screen.getByRole('group', { name: 'Form pages' });
 
-    await user.click(within(getFieldRow('Signature')).getByLabelText('Label'));
+    await user.click(within(pageSwitcher).getByRole('button', { name: 'Page 2' }));
+    await user.clear(within(getFieldRow('Signature')).getByLabelText('JSON key'));
+    await user.click(within(pageSwitcher).getByRole('button', { name: 'Page 1' }));
+    await user.click(screen.getByRole('button', { name: 'Save template' }));
+    await user.click(screen.getByRole('link', { name: 'Signature: enter a JSON key.' }));
 
     expect(screen.getByRole('img', { name: /page 2 of 2/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Field box: Signature (signature), Text' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(within(getFieldRow('Signature')).getByLabelText('JSON key')).toHaveFocus();
   });
 
   it('adds a new field to the page being shown and saves its page', async () => {

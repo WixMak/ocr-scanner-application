@@ -7,6 +7,7 @@ import { inProcessFieldAligner } from './imaging/fieldAlignmentPool.js';
 import type { FieldValueReader } from './ocr/types.js';
 import type { BlankFormFieldDetector } from './services/fieldDetection.js';
 import type { TemplateDraft } from './schemas.js';
+import { FAKE_WRITTEN_BOX_CHECK } from './test/fakes.js';
 import { addPageMarks, encodeImage, makeBlankForm, writeOnForm } from './test/forms.js';
 import { makePdfOf } from './test/pdf.js';
 import {
@@ -372,6 +373,12 @@ describe('extraction stream route', () => {
       .filter((line) => line !== '')
       .map((line): unknown => JSON.parse(line));
 
+  const isStepEvent = (event: unknown): boolean =>
+    typeof event === 'object' && event !== null && 'kind' in event && event.kind === 'step';
+
+  const readEventsBesideSteps = (body: string): unknown[] =>
+    readEvents(body).filter((event) => !isStepEvent(event));
+
   const startAppWithReader = async (reader: FieldValueReader) => {
     await app.close();
     await startApp({ reader });
@@ -388,7 +395,7 @@ describe('extraction stream route', () => {
 
     expect(response.statusCode).toBe(200);
     expect(response.headers['content-type']).toBe('application/x-ndjson');
-    const [started, fieldRead, finished, ...rest] = readEvents(response.body);
+    const [started, fieldRead, finished, ...rest] = readEventsBesideSteps(response.body);
     expect(rest).toEqual([]);
     expect(started).toMatchObject({
       kind: 'started',
@@ -400,12 +407,40 @@ describe('extraction stream route', () => {
     expect(started).not.toHaveProperty('fields.0.value');
     expect(fieldRead).toMatchObject({
       kind: 'field',
-      field: { key: 'name', value: 'Chan Tai Man', status: 'confirmed' },
+      field: {
+        key: 'name',
+        value: 'Chan Tai Man',
+        status: 'confirmed',
+        boxCheck: FAKE_WRITTEN_BOX_CHECK,
+      },
     });
     expect(finished).toEqual({ kind: 'finished', durationMs: expect.any(Number) });
   });
 
-  it('reports a scan missing a form page as an HTTP error, before streaming', async () => {
+  it('tells each step as it starts, before the fields to read and before reading them', async () => {
+    const template = await saveTemplate(await uploadBlankForm());
+
+    const response = await post(
+      STREAM_URL,
+      await pngUpload('filled.png', writeOnForm(makeBlankForm(), 'Chan')),
+      { templateId: template.id },
+    );
+
+    const [straightening, matchingPages, liningUp, started, checkingBoxes, readingFields] =
+      readEvents(response.body);
+    expect([straightening, matchingPages, liningUp]).toEqual([
+      { kind: 'step', step: 'straightening' },
+      { kind: 'step', step: 'matchingPages' },
+      { kind: 'step', step: 'liningUp' },
+    ]);
+    expect(started).toMatchObject({ kind: 'started' });
+    expect([checkingBoxes, readingFields]).toEqual([
+      { kind: 'step', step: 'checkingBoxes' },
+      { kind: 'step', step: 'readingFields' },
+    ]);
+  });
+
+  it('ends the stream as failed when the scan is missing a form page', async () => {
     const blankForm = makeBlankForm();
     const pages = [addPageMarks(blankForm, 1), addPageMarks(blankForm, 2)];
     const template = await saveTemplate(
@@ -420,8 +455,14 @@ describe('extraction stream route', () => {
       templateId: template.id,
     });
 
-    expect(response.statusCode).toBe(422);
-    expect(response.json()).toMatchObject({ code: 'missing_form_pages', pageNumbers: [1] });
+    expect(response.statusCode).toBe(200);
+    expect(readEventsBesideSteps(response.body)).toEqual([
+      {
+        kind: 'failed',
+        status: 422,
+        error: expect.objectContaining({ code: 'missing_form_pages', pageNumbers: [1] }),
+      },
+    ]);
   });
 
   it('ends the stream with the reason when the model stops working part-way', async () => {
@@ -439,7 +480,7 @@ describe('extraction stream route', () => {
     );
 
     expect(response.statusCode).toBe(200);
-    expect(readEvents(response.body)).toEqual([
+    expect(readEventsBesideSteps(response.body)).toEqual([
       expect.objectContaining({ kind: 'started' }),
       {
         kind: 'failed',
@@ -479,7 +520,7 @@ describe('health route', () => {
     const body = (await app.inject('/api/health')).json();
 
     expect(body).toEqual({
-      readingModel: { model: 'PP-OCRv5_server_rec_infer.onnx', isAvailable: false },
+      readingModel: { model: 'PP-OCRv6_medium_rec.onnx', isAvailable: false },
     });
   });
 

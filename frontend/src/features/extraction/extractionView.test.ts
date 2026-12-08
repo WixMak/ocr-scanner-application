@@ -10,6 +10,7 @@ import {
   applyExtractionEvent,
   buildExtractionJson,
   countByStatus,
+  countFieldsRead,
   isReadFieldView,
   toFieldViews,
   type ExtractionProgress,
@@ -73,6 +74,25 @@ describe('extractionView', () => {
     }
 
     expect(applyEvents([toFieldEvent(nameField)])).toBeNull();
+  });
+
+  it('leaves the fields as they are for each step of the work', () => {
+    const started = applyEvents([toStartedEvent(extractionResult)]);
+
+    expect(applyExtractionEvent(started, { kind: 'step', step: 'readingFields' })).toBe(started);
+  });
+
+  it('counts the fields read so far, once the server says which there are', () => {
+    const [nameField] = extractionResult.fields;
+    if (!nameField) {
+      throw new Error('Fixture field not found');
+    }
+
+    expect(countFieldsRead(null)).toBeNull();
+    expect(countFieldsRead(applyEvents([toStartedEvent(extractionResult), toFieldEvent(nameField)]))).toEqual({
+      read: 1,
+      total: 3,
+    });
   });
 
   it('builds JSON with values keyed by field key and per-field status', () => {

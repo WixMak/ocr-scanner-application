@@ -5,7 +5,6 @@ import {
   createRaster,
   fromMat,
   meanValue,
-  pixelValue,
   sliceRaster,
   toMat,
   withMatScope,
@@ -51,11 +50,6 @@ describe('pixel statistics', () => {
   it('gives the mean, or NaN for an empty raster', () => {
     expect(meanValue(numbered)).toBeCloseTo(11 / 6);
     expect(meanValue(createRaster(0, 0, 1))).toBeNaN();
-  });
-
-  it('reads a single pixel value', () => {
-    expect(pixelValue(numbered, 1, 2)).toBe(5);
-    expect(pixelValue(numbered, 5, 5)).toBe(0);
   });
 });
 

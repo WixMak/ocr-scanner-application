@@ -10,6 +10,7 @@ export const FORMAT_PROBLEMS = [
   'tooFewDigits',
   'tooManyDigits',
   'invalidDate',
+  'guessedDateSeparators',
   'futureDate',
   'oldDate',
 ] as const;
@@ -99,9 +100,34 @@ export const templateSummarySchema = z.object({
 
 export const engineReadingSchema = z.object({
   engine: z.string(),
+  model: z.string(),
+  /** The engine that should have read the field but did not answer. */
+  fellBackFrom: z.string().optional(),
   text: z.string(),
   confidence: z.number(),
 });
+
+const confidenceOf = <Labels extends readonly [string, ...string[]]>(labels: Labels) =>
+  z.object({ label: z.enum(labels), confidence: z.number() });
+
+export const BOX_STATES = ['empty', 'normal', 'struck', 'slash'] as const;
+export const BOX_SCRIPTS = ['digits', 'english', 'chinese', 'mixed'] as const;
+export const TICK_STATES = ['empty', 'ticked', 'cancelled'] as const;
+
+/** What the box classifier saw in a field. It is shown beside the value and changes nothing. */
+export const boxCheckSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('written'),
+    state: confidenceOf(BOX_STATES),
+    script: confidenceOf(BOX_SCRIPTS),
+  }),
+  z.object({
+    kind: z.literal('choice'),
+    options: z.array(
+      z.object({ optionId: z.string(), label: z.string(), tick: confidenceOf(TICK_STATES) }),
+    ),
+  }),
+]);
 
 export const extractedFieldSchema = z.object({
   fieldId: z.string(),
@@ -117,6 +143,7 @@ export const extractedFieldSchema = z.object({
   formatProblem: formatProblemSchema.optional(),
   readings: z.array(engineReadingSchema),
   readDurationMs: z.number().int().nonnegative(),
+  boxCheck: boxCheckSchema.optional(),
 });
 
 export const straighteningPreviewSchema = z.object({
@@ -158,8 +185,21 @@ export const apiErrorBodySchema = z.object({
   pageNumbers: z.array(z.number().int().positive()).optional(),
 });
 
-/** One line of an extraction stream: the pages first, then each field as it is read, then the end. */
+/** The work on a scan after its pages are loaded, in the order it is done. */
+export const EXTRACTION_STEPS = [
+  'straightening',
+  'matchingPages',
+  'liningUp',
+  'checkingBoxes',
+  'readingFields',
+] as const;
+
+/**
+ * One line of an extraction stream: each step as it starts, the pages once lined up, each field
+ * as it is read, then the end.
+ */
 export const extractionEventSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('step'), step: z.enum(EXTRACTION_STEPS) }),
   z.object({
     kind: z.literal('started'),
     templateId: z.string(),
@@ -191,8 +231,10 @@ export type TemplateField = z.infer<typeof templateFieldSchema>;
 export type TemplateDraft = z.infer<typeof templateDraftSchema>;
 export type Template = z.infer<typeof templateSchema>;
 export type TemplateSummary = z.infer<typeof templateSummarySchema>;
-export type EngineReading = z.infer<typeof engineReadingSchema>;
 export type ExtractedField = z.infer<typeof extractedFieldSchema>;
+export type EngineReading = z.infer<typeof engineReadingSchema>;
+export type BoxCheck = z.infer<typeof boxCheckSchema>;
+export type ExtractionStep = (typeof EXTRACTION_STEPS)[number];
 export type ResultPage = z.infer<typeof resultPageSchema>;
 export type StraighteningPreview = z.infer<typeof straighteningPreviewSchema>;
 export type PendingField = z.infer<typeof pendingFieldSchema>;

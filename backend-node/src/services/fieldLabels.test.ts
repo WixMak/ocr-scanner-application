@@ -21,7 +21,7 @@ const createReader = (texts: readonly string[]): RecordingReader => {
     read: async (): Promise<Reading> => {
       const text = texts[reader.callCount] ?? '';
       reader.callCount += 1;
-      return { engine: reader.name, text, confidence: 1, durationMs: 0 };
+      return { engine: reader.name, model: 'fake-model', text, confidence: 1, durationMs: 0 };
     },
   };
   return reader;

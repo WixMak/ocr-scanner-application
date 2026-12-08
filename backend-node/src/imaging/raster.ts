@@ -124,6 +124,3 @@ export const countNonZeroPerRow = (raster: Raster): number[] => {
   }
   return counts;
 };
-
-export const pixelValue = (raster: Raster, row: number, column: number, channel = 0): number =>
-  raster.data[(row * raster.width + column) * raster.channels + channel] ?? 0;

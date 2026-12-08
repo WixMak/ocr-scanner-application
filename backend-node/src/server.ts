@@ -1,4 +1,4 @@
-import { createDefaultDependencies, createPaddleEngine } from './api/dependencies.js';
+import { createDefaultDependencies, createReadingEngines } from './api/dependencies.js';
 import { createApp } from './app.js';
 import { warmUpModels } from './ocr/modelWarmUp.js';
 
@@ -10,7 +10,7 @@ const app = await createApp(dependencies, { isLoggingEnabled: true });
 await app.listen({ host: HOST, port: PORT });
 
 const [modelWarmUps] = await Promise.all([
-  warmUpModels([createPaddleEngine(dependencies.settings)]),
+  warmUpModels(createReadingEngines(dependencies.settings)),
   dependencies.fieldAligner.start(),
 ]);
 app.log.info({ modelWarmUps }, 'Models and field alignment workers are ready');

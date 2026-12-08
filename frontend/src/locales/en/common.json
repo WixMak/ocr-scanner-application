@@ -8,11 +8,6 @@
     "templates": "Templates",
     "extract": "Extract values"
   },
-  "language": {
-    "label": "Language",
-    "en": "English",
-    "zh-CN": "简体中文"
-  },
   "health": {
     "readingModelMissing": "The reading model {{model}} can't be loaded. You can still build templates, but labels and filled forms can't be read until OCR_PADDLE_MODEL_PATH and OCR_PADDLE_DICTIONARY_PATH point at the model and its dictionary."
   },

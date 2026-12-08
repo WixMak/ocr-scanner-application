@@ -100,7 +100,7 @@ const createHeadingReader = (headingTexts: readonly string[]): FakeHeadingReader
     read: async (crop): Promise<Reading> => {
       const text = headingTexts[reader.crops.length] ?? '';
       reader.crops.push(crop);
-      return { engine: reader.name, text, confidence: 1, durationMs: 0 };
+      return { engine: reader.name, model: 'fake-model', text, confidence: 1, durationMs: 0 };
     },
   };
   return reader;

@@ -8,6 +8,7 @@ import { readSettings } from '../config.js';
 import { inProcessFieldAligner } from '../imaging/fieldAlignmentPool.js';
 import { TemplateStore } from '../services/templateStore.js';
 import {
+  createFakeBoxClassifier,
   createFakeCropReader,
   createFakeFieldDetector,
   createFakeFieldReader,
@@ -35,6 +36,7 @@ export const createTestDependencies = (
     printedTextReader: createFakeCropReader({ name: 'fake-heading', text: '', confidence: 0 }),
     reader: createFakeFieldReader(),
     fieldAligner: inProcessFieldAligner,
+    boxClassifier: createFakeBoxClassifier(),
     isReadingModelReady: async () => false,
     ...overrides,
   };

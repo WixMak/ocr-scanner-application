@@ -78,12 +78,53 @@ describe('checkFieldFormat', () => {
       },
     );
 
-    it.each(['30/02/2026', '29/13/2026', '2911012026', '2026-10-29', 'yesterday'])(
+    it.each(['30/02/2026', '29/13/2026', '2026-10-29', 'yesterday'])(
       'flags %s in any date field, as it is not a real day, month and year',
       (read) => {
         expect(checkFieldFormat(read, dateField, TODAY)).toEqual({
           value: read,
           problem: 'invalidDate',
+        });
+      },
+    );
+
+    it.each([
+      ['both slashes read as 1s', '2911012026', '29/10/2026'],
+      ['spaces between the parts', '29 1 10 1 2026', '29/10/2026'],
+      ['one slash read and one read as a 1', '29/1012026', '29/10/2026'],
+      ['a dash read and one slash read as a 1', '1-112026', '1/1/2026'],
+      ['one-digit day and month', '1111112026', '11/11/2026'],
+    ])(
+      'repairs a date with %s and sends it for review, as the slashes were guessed',
+      (_case, read, repaired) => {
+        expect(checkFieldFormat(read, dateField, TODAY)).toEqual({
+          value: repaired,
+          problem: 'guessedDateSeparators',
+        });
+      },
+    );
+
+    it.each([
+      ['more than one real date, 1/11/2026 or 11/1/2026', '111112026'],
+      ['no real date, as 29/13/2026 has no month 13', '2911312026'],
+      ['too few 1s to be the slashes', '29102026'],
+    ])('flags a value with %s from reading 1s as slashes, keeping it as read', (_case, read) => {
+      expect(checkFieldFormat(read, dateField, TODAY)).toEqual({
+        value: read,
+        problem: 'invalidDate',
+      });
+    });
+
+    it.each([
+      ['in the future', '0311212026', '03/12/2026', 'futureDate'],
+      ['more than six months ago', '0110612026', '01/06/2026', 'oldDate'],
+      ['recent', '2911012026', '29/10/2026', 'guessedDateSeparators'],
+    ])(
+      'checks a repaired recent date %s like any other',
+      (_when, read, repaired, problem) => {
+        expect(checkFieldFormat(read, recentDateField, TODAY)).toEqual({
+          value: repaired,
+          problem,
         });
       },
     );

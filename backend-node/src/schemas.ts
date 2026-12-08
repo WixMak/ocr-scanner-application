@@ -15,6 +15,7 @@ export const FORMAT_PROBLEMS = [
   'tooFewDigits',
   'tooManyDigits',
   'invalidDate',
+  'guessedDateSeparators',
   'futureDate',
   'oldDate',
 ] as const;
@@ -199,9 +200,27 @@ export type TemplateSummary = {
 
 export type EngineReading = {
   engine: string;
+  model: string;
+  fellBackFrom?: string;
   text: string;
   confidence: number;
 };
+
+export const BOX_STATES = ['empty', 'normal', 'struck', 'slash'] as const;
+export const BOX_SCRIPTS = ['digits', 'english', 'chinese', 'mixed'] as const;
+export const TICK_STATES = ['empty', 'ticked', 'cancelled'] as const;
+
+export type BoxState = (typeof BOX_STATES)[number];
+export type BoxScript = (typeof BOX_SCRIPTS)[number];
+export type TickState = (typeof TICK_STATES)[number];
+
+/** One of the box classifier's answers, with its calibrated probability. */
+export type HeadResult<Label extends string> = { label: Label; confidence: number };
+
+/** What the box classifier saw in a field. It is shown beside the value and changes nothing. */
+export type BoxCheck =
+  | { kind: 'written'; state: HeadResult<BoxState>; script: HeadResult<BoxScript> }
+  | { kind: 'choice'; options: { optionId: string; label: string; tick: HeadResult<TickState> }[] };
 
 export type ExtractedField = {
   fieldId: string;
@@ -219,6 +238,8 @@ export type ExtractedField = {
   formatProblem?: FormatProblem;
   readings: EngineReading[];
   readDurationMs: number;
+  /** Left out when the box classifier could not be loaded. */
+  boxCheck?: BoxCheck;
 };
 
 /** A field still to be read: where it is on the form, without a value yet. */
@@ -254,8 +275,20 @@ export type ExtractionResult = {
   durationMs: number;
 };
 
+/** The work on a scan after its pages are loaded, in the order it is done. */
+export const EXTRACTION_STEPS = [
+  'straightening',
+  'matchingPages',
+  'liningUp',
+  'checkingBoxes',
+  'readingFields',
+] as const;
+
+export type ExtractionStep = (typeof EXTRACTION_STEPS)[number];
+
 /** Sent one per line while a form is extracted, so values can be shown as soon as they are read. */
 export type ExtractionEvent =
+  | { kind: 'step'; step: ExtractionStep }
   | {
       kind: 'started';
       templateId: string;

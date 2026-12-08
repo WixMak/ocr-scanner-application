@@ -16,6 +16,8 @@ import {
   reorderedScanExtractionResult,
   templateSummary,
   tiltedScanExtractionResult,
+  STEPS_BEFORE_FIELDS,
+  STEPS_BEFORE_STARTED,
   toExtractionEvents,
   toFieldEvent,
   toStartedEvent,
@@ -52,6 +54,9 @@ const renderAndExtract = async (initialTemplateId: string | undefined = TEMPLATE
   await rendered.user.click(screen.getByRole('button', { name: 'Extract values' }));
   return rendered;
 };
+
+const currentStep = (): HTMLElement =>
+  within(screen.getByRole('region', { name: 'Progress' })).getByRole('listitem', { current: 'step' });
 
 const readJsonOutput = (): unknown =>
   JSON.parse((screen.getByRole('textbox', { name: 'Extracted values as JSON' }) as HTMLTextAreaElement).value);
@@ -250,9 +255,9 @@ describe('ExtractPage', () => {
     expect(readJsonOutput()).toMatchObject({ values: { applicantSignature: '', witnessSignature: '' } });
   });
 
-  it('shows each value with its status, confidence, read time and engine reading', async () => {
+  it('shows each value with its status, model, confidence and read time', async () => {
     mockExtractionBackend();
-    const { user } = await renderAndExtract();
+    await renderAndExtract();
 
     const phoneInput = await screen.findByRole('textbox', { name: '电话 Phone' });
     expect(phoneInput).toHaveValue('9123 4567');
@@ -262,12 +267,71 @@ describe('ExtractPage', () => {
       throw new Error('Phone row not found');
     }
     expect(within(phoneRow).getByText('Needs review')).toBeInTheDocument();
-
-    await user.click(within(phoneRow).getByText('1 engine reading'));
-    expect(within(phoneRow).getByRole('cell', { name: 'paddle' })).toBeVisible();
+    expect(within(phoneRow).getByText('trained-paddleV6-model')).toBeInTheDocument();
 
     const emptyInput = screen.getByRole('textbox', { name: 'signed_date' });
     expect(emptyInput).toHaveAccessibleDescription('signed_date Confidence —');
+  });
+
+  it('shows what the box classifier saw in place of the values, only when asked', async () => {
+    mockExtractionBackend();
+    const { user } = await renderAndExtract();
+    const boxCheckButton = await screen.findByRole('button', { name: 'Box check' });
+
+    expect(boxCheckButton).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('heading', { level: 2, name: 'Extracted values' })).toBeInTheDocument();
+    expect(screen.queryByText(/Crossed out/)).not.toBeInTheDocument();
+
+    await user.click(boxCheckButton);
+
+    expect(boxCheckButton).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('heading', { level: 2, name: 'Extracted values' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: '电话 Phone' })).not.toBeInTheDocument();
+    const table = screen.getByRole('table', {
+      name: "Box check (experimental, doesn't change the result)",
+    });
+    const rows = within(table)
+      .getAllByRole('row')
+      .map((row) => Array.from((row as HTMLTableRowElement).cells, (cell) => cell.textContent));
+    expect(rows).toEqual([
+      ['Field', 'Value read', 'Box classifier saw'],
+      ['姓名 Full Name', '陈大文', 'Written (99%) · Chinese (96%)'],
+      ['电话 Phone', '9123 4567', 'Crossed out (81%)'],
+      ['signed_date', '(blank)', '—'],
+    ]);
+
+    await user.click(boxCheckButton);
+
+    expect(screen.queryByRole('table', { name: /Box check/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '电话 Phone' })).toHaveValue('9123 4567');
+  });
+
+  it('has no box check button when no field has a box check', async () => {
+    const fieldsWithoutBoxCheck = extractionResult.fields.map((field) => ({ ...field, boxCheck: undefined }));
+    mockExtractionBackend(streamResult({ ...extractionResult, fields: fieldsWithoutBoxCheck }));
+
+    await renderAndExtract();
+
+    expect(await screen.findByRole('textbox', { name: '电话 Phone' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Box check' })).not.toBeInTheDocument();
+  });
+
+  it('says when the comb model did not answer and another model read the value', async () => {
+    const [nameField, ...otherFields] = extractionResult.fields;
+    if (!nameField) {
+      throw new Error('Name field not found');
+    }
+    const fellBack: ExtractedField = {
+      ...nameField,
+      readings: nameField.readings.map((reading) => ({ ...reading, fellBackFrom: 'omlx-comb' })),
+    };
+    mockExtractionBackend(streamResult({ ...extractionResult, fields: [fellBack, ...otherFields] }));
+    await renderAndExtract();
+
+    const nameInput = await screen.findByRole('textbox', { name: '姓名 Full Name' });
+    expect(nameInput).toHaveAccessibleDescription(
+      "full_name Confidence 98% Read in 2.9s comb-cell-model didn't answer, so trained-paddleV6-model read it.",
+    );
   });
 
   it('says why a value does not fit its format, until the value is corrected', async () => {
@@ -376,7 +440,7 @@ describe('ExtractPage', () => {
     expect(await screen.findByText(/couldn't be lined up with the template/)).toBeInTheDocument();
   });
 
-  it('shows a multi-page result one page at a time and groups the values by page', async () => {
+  it('shows a multi-page result one page at a time, with only that page’s values', async () => {
     mockExtractionBackend(streamResult(twoPageExtractionResult));
     const { user } = await renderAndExtract();
     const pageSwitcher = await screen.findByRole('group', { name: 'Form pages' });
@@ -385,13 +449,50 @@ describe('ExtractPage', () => {
     expect(within(pageSwitcher).getByRole('button', { name: 'Page 1' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('img', { name: /page 1 lined up/ })).toHaveAttribute('src', RESULT_IMAGE_DATA_URL);
     expect(screen.queryByRole('button', signedDateBox)).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 3, name: 'Page 2' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Page 1' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '姓名 Full Name' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'signed_date' })).not.toBeInTheDocument();
 
     await user.click(within(pageSwitcher).getByRole('button', { name: 'Page 2' }));
 
     expect(screen.getByRole('img', { name: /page 2 lined up/ })).toHaveAttribute('src', SECOND_RESULT_IMAGE_DATA_URL);
     expect(screen.getByRole('button', signedDateBox)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^姓名 Full Name:/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Page 2' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'signed_date' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: '姓名 Full Name' })).not.toBeInTheDocument();
+  });
+
+  it('keeps a value edited on one page when coming back from another', async () => {
+    mockExtractionBackend(streamResult(twoPageExtractionResult));
+    const { user } = await renderAndExtract();
+    const pageSwitcher = await screen.findByRole('group', { name: 'Form pages' });
+    const phoneInput = await screen.findByRole('textbox', { name: '电话 Phone' });
+
+    await user.clear(phoneInput);
+    await user.type(phoneInput, '9123 4568');
+    await user.click(within(pageSwitcher).getByRole('button', { name: 'Page 2' }));
+    await user.click(within(pageSwitcher).getByRole('button', { name: 'Page 1' }));
+
+    expect(screen.getByRole('textbox', { name: '电话 Phone' })).toHaveValue('9123 4568');
+    expect(readJsonOutput()).toMatchObject({ values: { phone: '9123 4568', signed_date: '' } });
+  });
+
+  it('shows the box check of the current page only, following the page shown', async () => {
+    mockExtractionBackend(streamResult(twoPageExtractionResult));
+    const { user } = await renderAndExtract();
+    const pageSwitcher = await screen.findByRole('group', { name: 'Form pages' });
+
+    await user.click(await screen.findByRole('button', { name: 'Box check' }));
+
+    expect(screen.getByRole('rowheader', { name: '电话 Phone' })).toBeInTheDocument();
+    expect(screen.queryByRole('rowheader', { name: 'signed_date' })).not.toBeInTheDocument();
+
+    await user.click(within(pageSwitcher).getByRole('button', { name: 'Page 2' }));
+
+    expect(screen.getByRole('rowheader', { name: 'signed_date' })).toBeInTheDocument();
+    expect(screen.queryByRole('rowheader', { name: '电话 Phone' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Box check' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('names the pages that could not be aligned', async () => {
@@ -409,13 +510,14 @@ describe('ExtractPage', () => {
     const pageButtons = within(pageSwitcher).getAllByRole('button');
 
     expect(pageButtons.map((button) => button.textContent)).toEqual(['Page 1', 'Page 3']);
-    expect(screen.getByRole('heading', { level: 3, name: 'Page 3' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Page 1' })).toBeInTheDocument();
     expect(screen.getByText(/^Page 2 of the scan couldn't be lined up/)).toBeInTheDocument();
 
     await user.click(within(pageSwitcher).getByRole('button', { name: 'Page 3' }));
 
     expect(screen.getByRole('img', { name: /page 3 lined up/ })).toHaveAttribute('src', SECOND_RESULT_IMAGE_DATA_URL);
     expect(screen.getByRole('button', { name: 'signed_date: (blank), Empty. Go to this value.' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Page 3' })).toBeInTheDocument();
   });
 
   it('names the form page missing from the scan', async () => {
@@ -497,8 +599,59 @@ describe('ExtractPage', () => {
     const statusRegions = screen.getAllByRole('status');
     expect(statusRegions.map((region) => region.textContent)).toEqual([
       expect.stringMatching(/^Reading handwriting/),
+      'Step 1 of 7: Upload',
       '',
     ]);
+  });
+
+  it('shows each step of the work as the server reports it, with the fields read', async () => {
+    const [nameField] = extractionResult.fields;
+    if (!nameField) {
+      throw new Error('Fixture field not found');
+    }
+    const response = createStreamedResponse();
+    mockExtractionBackend(response.handler);
+    await renderAndExtract();
+    const progressBar = screen.getByRole('progressbar', { name: 'Progress' });
+
+    expect(currentStep()).toHaveTextContent('Upload');
+    expect(progressBar).toHaveAttribute('aria-valuetext', '0% done');
+
+    response.send(...STEPS_BEFORE_STARTED);
+    expect(await screen.findByText('Step 4 of 7: Line up')).toBeInTheDocument();
+    expect(currentStep()).toHaveTextContent('Line up in progress');
+
+    response.send(toStartedEvent(extractionResult), ...STEPS_BEFORE_FIELDS, toFieldEvent(nameField));
+    expect(await screen.findByText('1 of 3')).toBeInTheDocument();
+    expect(currentStep()).toHaveTextContent('Read fields 1 of 3 in progress');
+    expect(progressBar).toHaveAttribute('aria-valuetext', '89% done');
+
+    response.send({ kind: 'finished', durationMs: 8150 });
+    response.end();
+    expect(await screen.findByText('Step 7 of 7: Done')).toBeInTheDocument();
+    expect(progressBar).toHaveAttribute('aria-valuetext', '100% done');
+    expect(screen.getByText('Done').closest('li')).toHaveTextContent('Done finished');
+  });
+
+  it('shows the step the work stopped at when the scan cannot be used', async () => {
+    mockExtractionBackend(
+      streamEvents([
+        { kind: 'step', step: 'straightening' },
+        { kind: 'step', step: 'matchingPages' },
+        {
+          kind: 'failed',
+          status: 422,
+          error: { code: 'missing_form_pages', message: 'missing', pageNumbers: [2] },
+        },
+      ]),
+    );
+
+    await renderAndExtract();
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('Stopped at step 3 of 7: Match pages')).toBeInTheDocument();
+    expect(screen.getByText('Match pages').closest('li')).toHaveTextContent('Match pages stopped');
+    expect(screen.getByText('Line up').closest('li')).toHaveTextContent('Line up not started');
   });
 
   it('replaces the values read so far with the reason when reading stops part-way', async () => {

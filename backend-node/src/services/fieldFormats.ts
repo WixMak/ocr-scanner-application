@@ -9,6 +9,9 @@ const WHITESPACE = /\s+/g;
 const DIGITS_ONLY = /^\d+$/;
 const DATE_SEPARATORS = /[.-]/g;
 const DATE_SEPARATOR = '/';
+const WRITTEN_DATE_SEPARATORS = new Set(['/', '.', '-']);
+// A short upright slash is easily read as a 1, as in 29/10/2026 read as 2911012026.
+const SEPARATOR_READ_AS_DIGIT = '1';
 /** Day, month and year as written on Hong Kong forms, with or without leading zeros. */
 const FORM_DATE_FORMATS = ['D/M/YYYY', 'DD/M/YYYY', 'D/MM/YYYY', 'DD/MM/YYYY'];
 
@@ -109,25 +112,92 @@ const checkDigits = (
   return { value: digits };
 };
 
-const checkDate = (
-  value: string,
-  { isRecentDate, today }: { isRecentDate: boolean; today: Dayjs },
-): FormatCheck => {
-  const date = parseFormDate(value.replace(WHITESPACE, ''));
-  if (date === null) {
+type DateRules = { isRecentDate: boolean; today: Dayjs };
+
+const checkDate = (value: string, dateRules: DateRules): FormatCheck => {
+  const compact = value.replace(WHITESPACE, '');
+  const date = parseFormDate(compact);
+  if (date !== null) {
+    return { value, problem: findRecentDateProblem(date, dateRules) };
+  }
+  const repairedDate = repairSeparatorsReadAsDigits(compact);
+  if (repairedDate === null) {
     return { value, problem: 'invalidDate' };
   }
+  // The separators were guessed, so a person must check the date even when it fits.
+  return {
+    value: repairedDate.text,
+    problem: findRecentDateProblem(repairedDate.date, dateRules) ?? 'guessedDateSeparators',
+  };
+};
+
+const findRecentDateProblem = (
+  date: Dayjs,
+  { isRecentDate, today }: DateRules,
+): FormatProblem | undefined => {
   if (!isRecentDate) {
-    return { value };
+    return undefined;
   }
   if (date.isAfter(today, 'day')) {
-    return { value, problem: 'futureDate' };
+    return 'futureDate';
   }
   if (date.isBefore(today.subtract(RECENT_DATE_MAX_AGE_MONTHS, 'month'), 'day')) {
-    return { value, problem: 'oldDate' };
+    return 'oldDate';
   }
-  return { value };
+  return undefined;
 };
+
+type RepairedDate = { text: string; date: Dayjs };
+
+/**
+ * Tries each way of reading two of the 1s and separators as the date's separators, and keeps the
+ * result only when exactly one way gives a real date, so an ambiguous value stays as read.
+ */
+const repairSeparatorsReadAsDigits = (compact: string): RepairedDate | null => {
+  const realDates = listSeparatorPositionChoices(compact).flatMap((separatorPositions) => {
+    const text = placeDateSeparators(compact, separatorPositions);
+    const date = parseFormDate(text);
+    return date === null ? [] : [{ text, date }];
+  });
+  const [onlyRealDate, ...otherRealDates] = realDates;
+  if (onlyRealDate === undefined || otherRealDates.length > 0) {
+    return null;
+  }
+  return onlyRealDate;
+};
+
+/** Every pair of positions that could be the separators: each written separator must be one. */
+const listSeparatorPositionChoices = (compact: string): number[][] => {
+  const characters = [...compact];
+  const writtenSeparatorPositions = findPositions(characters, (character) =>
+    WRITTEN_DATE_SEPARATORS.has(character),
+  );
+  const possibleSeparatorPositions = findPositions(
+    characters,
+    (character) => WRITTEN_DATE_SEPARATORS.has(character) || character === SEPARATOR_READ_AS_DIGIT,
+  );
+  return listPairs(possibleSeparatorPositions).filter((pair) =>
+    writtenSeparatorPositions.every((position) => pair.includes(position)),
+  );
+};
+
+const findPositions = (
+  characters: readonly string[],
+  isWanted: (character: string) => boolean,
+): number[] =>
+  characters.flatMap((character, position) => (isWanted(character) ? [position] : []));
+
+const listPairs = (positions: readonly number[]): number[][] =>
+  positions.flatMap((first, index) =>
+    positions.slice(index + 1).map((second) => [first, second]),
+  );
+
+const placeDateSeparators = (compact: string, separatorPositions: readonly number[]): string =>
+  [...compact]
+    .map((character, position) =>
+      separatorPositions.includes(position) ? DATE_SEPARATOR : character,
+    )
+    .join('');
 
 /** Strict parsing turns away dates that do not exist, such as 30/02/2026. */
 const parseFormDate = (text: string): Dayjs | null => {

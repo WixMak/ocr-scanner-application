@@ -7,6 +7,7 @@ import type {
   ResultPage,
 } from '../../api/schemas';
 import type { DisplayStatus } from '../../components/StatusBadge';
+import type { FieldCount } from './workflowStages';
 
 export type EditedValues = Readonly<Record<string, string>>;
 
@@ -48,7 +49,7 @@ export type ExtractionJson = {
 
 type FinishedExtraction = Pick<ExtractionJson, 'templateId' | 'templateName' | 'durationMs'>;
 
-/** Events before the stream has started are ignored; the server always sends `started` first. */
+/** Steps are tracked apart, in `workflowStages`; the server sends `started` before any field. */
 export const applyExtractionEvent = (
   progress: ExtractionProgress | null,
   event: ExtractionProgressEvent,
@@ -63,14 +64,20 @@ export const applyExtractionEvent = (
       durationMs: null,
     };
   }
-  if (progress === null) {
-    return null;
+  if (progress === null || event.kind === 'step') {
+    return progress;
   }
   if (event.kind === 'field') {
     return { ...progress, readFields: { ...progress.readFields, [event.field.fieldId]: event.field } };
   }
   return { ...progress, durationMs: event.durationMs };
 };
+
+/** How many fields have been read so far, out of all to read; null before the server says. */
+export const countFieldsRead = (progress: ExtractionProgress | null): FieldCount | null =>
+  progress === null
+    ? null
+    : { read: Object.keys(progress.readFields).length, total: progress.fieldsToRead.length };
 
 /** Once someone edits a value, the problem with the value as read no longer applies. */
 export const formatProblemToShow = (field: ExtractedFieldView): FormatProblem | undefined =>
@@ -131,5 +138,8 @@ export const countByStatus = (fields: ExtractedField[]): Record<FieldStatus, num
 /** Signatures are only checked for ink, so they show whether the box was signed, not a value. */
 export const signatureStateKey = (field: ExtractedField): 'result.signed' | 'result.notSigned' =>
   field.status === 'empty' ? 'result.notSigned' : 'result.signed';
+
+/** The short name shown for the model an engine reads with, such as `comb-cell-model`. */
+export const modelLabelKey = (engine: string): string => `result.modelLabels.${engine}`;
 
 export const extractedValueInputId = (fieldId: string): string => `extracted-value-${fieldId}`;
