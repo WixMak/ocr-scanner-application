@@ -59,6 +59,7 @@ describe('TemplateEditorPage — new template', () => {
       'Number',
       'Date',
       'Choice',
+      'Signature',
     ]);
   });
 
@@ -115,7 +116,7 @@ describe('TemplateEditorPage — new template', () => {
       'href',
       '#template-name',
     );
-    expect(keyInput).toHaveAccessibleDescription(/Use lowercase letters, numbers and underscores/);
+    expect(keyInput).toHaveAccessibleDescription(/Use letters, numbers and underscores, starting with a lowercase letter/);
     expect(calls.filter((call) => call.path === '/api/templates')).toHaveLength(0);
 
     await user.clear(keyInput);
@@ -305,6 +306,209 @@ describe('TemplateEditorPage — editing fields', () => {
     });
   });
 
+  it('saves a format for each field, offering only the formats that suit its type', async () => {
+    const { calls } = mockNewTemplateBackend();
+    const { user } = renderWithProviders(<TemplateEditorPage />);
+    await uploadBlankForm(user);
+    const nameRow = getFieldRow('姓名 Full Name');
+    const phoneRow = getFieldRow('电话 Phone');
+    const optionNames = (select: HTMLElement) =>
+      within(select).getAllByRole('option').map((option) => option.textContent);
+
+    expect(optionNames(within(nameRow).getByLabelText('Format'))).toEqual(['None', 'HKID number', 'Digits']);
+    expect(optionNames(within(phoneRow).getByLabelText('Format'))).toEqual(['None', 'Digits']);
+    expect(within(phoneRow).queryByLabelText('Minimum digits')).not.toBeInTheDocument();
+
+    await user.selectOptions(within(nameRow).getByLabelText('Format'), 'HKID number');
+    expect(within(nameRow).getByLabelText('Format')).toHaveAccessibleDescription(
+      /Must be a valid HKID number, such as A123456\(3\)/,
+    );
+    await user.selectOptions(within(phoneRow).getByLabelText('Format'), 'Digits');
+    await user.type(within(phoneRow).getByLabelText('Minimum digits'), '8');
+    await user.type(within(phoneRow).getByLabelText('Maximum digits'), '8');
+    await user.type(screen.getByLabelText('Template name'), 'MPF Enrolment');
+    await user.click(screen.getByRole('button', { name: 'Save template' }));
+
+    await screen.findByText(/Template saved at/);
+    const createCall = calls.find((call) => call.path === '/api/templates');
+    expect(parseJsonBody(createCall)).toMatchObject({
+      fields: [
+        { key: 'full_name', format: { kind: 'hkid' } },
+        { key: 'phone', format: { kind: 'digits', minLength: 8, maxLength: 8 } },
+      ],
+    });
+  });
+
+  it('keeps a format that suits a new field type, and clears it when None is chosen', async () => {
+    mockNewTemplateBackend();
+    const { user } = renderWithProviders(<TemplateEditorPage />);
+    await uploadBlankForm(user);
+    const phoneRow = getFieldRow('电话 Phone');
+
+    await user.selectOptions(within(phoneRow).getByLabelText('Format'), 'Digits');
+    await user.selectOptions(within(phoneRow).getByLabelText('Type'), 'Text');
+
+    expect(within(phoneRow).getByLabelText('Format')).toHaveValue('digits');
+
+    await user.selectOptions(within(phoneRow).getByLabelText('Format'), 'None');
+
+    expect(within(phoneRow).getByLabelText('Format')).toHaveValue('none');
+    expect(within(phoneRow).queryByLabelText('Minimum digits')).not.toBeInTheDocument();
+  });
+
+  it('drops a format that does not suit a new field type, and offers none for choice fields', async () => {
+    mockNewTemplateBackend();
+    const { user } = renderWithProviders(<TemplateEditorPage />);
+    await uploadBlankForm(user);
+    const nameRow = getFieldRow('姓名 Full Name');
+
+    await user.selectOptions(within(nameRow).getByLabelText('Format'), 'HKID number');
+    await user.selectOptions(within(nameRow).getByLabelText('Type'), 'Date');
+
+    expect(within(nameRow).getByLabelText('Format')).toHaveValue('none');
+    expect(within(nameRow).getByLabelText('Format')).toHaveAccessibleDescription("The value isn't checked.");
+    await user.selectOptions(within(nameRow).getByLabelText('Format'), 'Recent date');
+    expect(within(nameRow).getByLabelText('Format')).toHaveValue('recentDate');
+
+    await user.selectOptions(within(nameRow).getByLabelText('Type'), 'Choice');
+
+    expect(within(nameRow).queryByLabelText('Format')).not.toBeInTheDocument();
+  });
+
+  it('blocks saving while the minimum number of digits is above the maximum', async () => {
+    const { calls } = mockNewTemplateBackend();
+    const { user } = renderWithProviders(<TemplateEditorPage />);
+    await uploadBlankForm(user);
+    const phoneRow = getFieldRow('电话 Phone');
+    await user.selectOptions(within(phoneRow).getByLabelText('Format'), 'Digits');
+    const minimumInput = within(phoneRow).getByLabelText('Minimum digits');
+    const maximumInput = within(phoneRow).getByLabelText('Maximum digits');
+    await user.type(minimumInput, '9');
+    await user.type(maximumInput, '8');
+    await user.type(screen.getByLabelText('Template name'), 'MPF Enrolment');
+
+    await user.click(screen.getByRole('button', { name: 'Save template' }));
+
+    expect(
+      screen.getByRole('link', { name: '电话 Phone: the minimum number of digits is more than the maximum.' }),
+    ).toHaveAttribute('href', '#field-field-phone-format');
+    expect(minimumInput).toBeInvalid();
+    expect(minimumInput).toHaveAccessibleDescription(
+      "The minimum number of digits can't be more than the maximum.",
+    );
+    expect(calls.some((call) => call.path === '/api/templates')).toBe(false);
+
+    await user.clear(maximumInput);
+    await user.click(screen.getByRole('button', { name: 'Save template' }));
+
+    await screen.findByText(/Template saved at/);
+    const createCall = calls.find((call) => call.path === '/api/templates');
+    expect(parseJsonBody(createCall)).toMatchObject({
+      fields: [{ key: 'full_name' }, { key: 'phone', format: { kind: 'digits', minLength: 9 } }],
+    });
+  });
+
+  describe('a format that follows a choice', () => {
+    const renderChoiceDraft = async () => {
+      const backend = mockFetch({
+        'POST /api/templates/drafts': respondWith(draftWithChoice),
+        'POST /api/templates': respondWith(template, 201),
+      });
+      const rendered = renderWithProviders(<TemplateEditorPage />);
+      await uploadBlankForm(rendered.user);
+      return { ...rendered, calls: backend.calls, nameRow: getFieldRow('姓名 Full Name') };
+    };
+    const FOLLOWS_ACCOUNT_TYPE = 'Follows “Bank Account Type 銀行帳戶類別”';
+
+    it('sets a format for each option of the choice and saves them', async () => {
+      const { user, calls, nameRow } = await renderChoiceDraft();
+
+      await user.selectOptions(within(nameRow).getByLabelText('Format'), FOLLOWS_ACCOUNT_TYPE);
+
+      expect(within(nameRow).getByLabelText('Format')).toHaveAccessibleDescription(
+        /Set a format for each option below/,
+      );
+      await user.selectOptions(
+        within(nameRow).getByLabelText('Format when “Personal 個人” is ticked'),
+        'HKID number',
+      );
+      const jointFormat = within(nameRow).getByLabelText('Format when “Joint 聯名” is ticked');
+      await user.selectOptions(jointFormat, 'Digits');
+      await user.type(within(nameRow).getByLabelText('Minimum digits'), '9');
+      await user.type(within(nameRow).getByLabelText('Maximum digits'), '8');
+      await user.type(screen.getByLabelText('Template name'), 'Direct debit');
+      await user.click(screen.getByRole('button', { name: 'Save template' }));
+
+      expect(
+        screen.getByRole('link', {
+          name: '姓名 Full Name: the minimum number of digits is more than the maximum.',
+        }),
+      ).toHaveAttribute('href', '#field-field-name-format');
+      expect(within(nameRow).getByLabelText('Minimum digits')).toBeInvalid();
+
+      await user.clear(within(nameRow).getByLabelText('Maximum digits'));
+      await user.click(screen.getByRole('button', { name: 'Save template' }));
+
+      await screen.findByText(/Template saved at/);
+      const createCall = calls.find((call) => call.path === '/api/templates');
+      expect(parseJsonBody(createCall)).toMatchObject({
+        fields: [
+          {
+            key: 'full_name',
+            format: {
+              kind: 'followsChoice',
+              choiceFieldId: 'field-account-type',
+              formatsByOption: {
+                'option-personal': { kind: 'hkid' },
+                'option-joint': { kind: 'digits', minLength: 9 },
+              },
+            },
+          },
+          { key: 'bank_account_type' },
+        ],
+      });
+    });
+
+    it('forgets an option set back to None, and option formats a new field type does not suit', async () => {
+      const { user, nameRow } = await renderChoiceDraft();
+      await user.selectOptions(within(nameRow).getByLabelText('Format'), FOLLOWS_ACCOUNT_TYPE);
+      const personalFormat = () =>
+        within(nameRow).getByLabelText('Format when “Personal 個人” is ticked');
+      const jointFormat = () => within(nameRow).getByLabelText('Format when “Joint 聯名” is ticked');
+      await user.selectOptions(personalFormat(), 'HKID number');
+      await user.selectOptions(jointFormat(), 'Digits');
+
+      await user.selectOptions(jointFormat(), 'None');
+      await user.selectOptions(within(nameRow).getByLabelText('Type'), 'Number');
+
+      expect(within(nameRow).getByLabelText('Format')).toHaveDisplayValue(FOLLOWS_ACCOUNT_TYPE);
+      expect(personalFormat()).toHaveValue('none');
+      expect(jointFormat()).toHaveValue('none');
+    });
+
+    it('drops the format when the choice field it follows is no longer a choice', async () => {
+      const { user, nameRow } = await renderChoiceDraft();
+      await user.selectOptions(within(nameRow).getByLabelText('Format'), FOLLOWS_ACCOUNT_TYPE);
+
+      await user.selectOptions(
+        within(getFieldRow('Bank Account Type 銀行帳戶類別')).getByLabelText('Type'),
+        'Text',
+      );
+
+      expect(within(nameRow).getByLabelText('Format')).toHaveValue('none');
+      expect(within(nameRow).queryByLabelText(/Format when/)).not.toBeInTheDocument();
+    });
+
+    it('drops the format when the choice field it follows is removed', async () => {
+      const { user, nameRow } = await renderChoiceDraft();
+      await user.selectOptions(within(nameRow).getByLabelText('Format'), FOLLOWS_ACCOUNT_TYPE);
+
+      await user.click(screen.getByRole('button', { name: 'Remove Bank Account Type 銀行帳戶類別' }));
+
+      expect(within(nameRow).getByLabelText('Format')).toHaveValue('none');
+    });
+  });
+
   it('adds a field and focuses its key, then removes it and returns focus to the list', async () => {
     mockNewTemplateBackend();
     const { user } = renderWithProviders(<TemplateEditorPage />);
@@ -312,10 +516,10 @@ describe('TemplateEditorPage — editing fields', () => {
 
     await user.click(screen.getByRole('button', { name: 'Add field' }));
 
-    const newRow = getFieldRow('field_3');
+    const newRow = getFieldRow('field3');
     expect(within(newRow).getByLabelText('JSON key')).toHaveFocus();
     expect(screen.getByRole('heading', { name: '3 fields' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Field box: field_3 (field_3), Text' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Field box: field3 (field3), Text' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -325,9 +529,9 @@ describe('TemplateEditorPage — editing fields', () => {
     expect(
       screen.getByRole('link', { name: 'Unnamed field: enter a JSON key.' }),
     ).toBeInTheDocument();
-    await user.type(within(newRow).getByLabelText('JSON key'), 'field_3');
+    await user.type(within(newRow).getByLabelText('JSON key'), 'field3');
 
-    await user.click(within(newRow).getByRole('button', { name: 'Remove field_3' }));
+    await user.click(within(newRow).getByRole('button', { name: 'Remove field3' }));
     await user.click(within(getFieldRow('电话 Phone')).getByRole('button', { name: 'Remove 电话 Phone' }));
     await user.click(within(getFieldRow('姓名 Full Name')).getByRole('button', { name: 'Remove 姓名 Full Name' }));
 
@@ -348,7 +552,7 @@ describe('TemplateEditorPage — multi-page form', () => {
     await screen.findByText(/Detected 3 fields/);
   };
 
-  it('shows one page at a time and groups the fields by page', async () => {
+  it('shows one page at a time with only that page\'s fields in the list', async () => {
     mockTwoPageBackend();
     const { user } = renderWithProviders(<TemplateEditorPage />);
     await uploadTwoPageForm(user);
@@ -359,7 +563,9 @@ describe('TemplateEditorPage — multi-page form', () => {
       screen.getByRole('img', { name: 'Blank form page 1 of 2 with the detected field areas outlined' }),
     ).toHaveAttribute('src', `/api/templates/drafts/${DRAFT_ID}/pages/0/image`);
     expect(screen.queryByRole('button', { name: 'Field box: Signature (signature), Text' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 3, name: 'Page 2' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '2 fields' })).toBeInTheDocument();
+    expect(getFieldRow('姓名 Full Name')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Signature' })).not.toBeInTheDocument();
 
     await user.click(within(pageSwitcher).getByRole('button', { name: 'Page 2' }));
 
@@ -372,20 +578,25 @@ describe('TemplateEditorPage — multi-page form', () => {
     expect(
       screen.queryByRole('button', { name: 'Field box: 姓名 Full Name (full_name), Text' }),
     ).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '1 field' })).toBeInTheDocument();
+    expect(getFieldRow('Signature')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: '姓名 Full Name' })).not.toBeInTheDocument();
   });
 
-  it('jumps to the page of a field chosen in the list', async () => {
+  it('jumps to a field on another page from the error summary', async () => {
     mockTwoPageBackend();
     const { user } = renderWithProviders(<TemplateEditorPage />);
     await uploadTwoPageForm(user);
+    const pageSwitcher = screen.getByRole('group', { name: 'Form pages' });
 
-    await user.click(within(getFieldRow('Signature')).getByLabelText('Label'));
+    await user.click(within(pageSwitcher).getByRole('button', { name: 'Page 2' }));
+    await user.clear(within(getFieldRow('Signature')).getByLabelText('JSON key'));
+    await user.click(within(pageSwitcher).getByRole('button', { name: 'Page 1' }));
+    await user.click(screen.getByRole('button', { name: 'Save template' }));
+    await user.click(screen.getByRole('link', { name: 'Signature: enter a JSON key.' }));
 
     expect(screen.getByRole('img', { name: /page 2 of 2/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Field box: Signature (signature), Text' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    expect(within(getFieldRow('Signature')).getByLabelText('JSON key')).toHaveFocus();
   });
 
   it('adds a new field to the page being shown and saves its page', async () => {
@@ -401,7 +612,7 @@ describe('TemplateEditorPage — multi-page form', () => {
     await screen.findByText(/Template saved at/);
     const createCall = calls.find((call) => call.path === '/api/templates');
     expect(parseJsonBody(createCall)).toMatchObject({
-      fields: [{ pageIndex: 0 }, { pageIndex: 0 }, { pageIndex: 1 }, { key: 'field_4', pageIndex: 1 }],
+      fields: [{ pageIndex: 0 }, { pageIndex: 0 }, { pageIndex: 1 }, { key: 'field4', pageIndex: 1 }],
     });
   });
 });

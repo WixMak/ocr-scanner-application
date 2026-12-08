@@ -1,6 +1,7 @@
-import '@fontsource/ibm-plex-sans/400.css';
-import '@fontsource/ibm-plex-sans/500.css';
-import '@fontsource/ibm-plex-sans/600.css';
+import '@fontsource/roboto/400.css';
+import '@fontsource/roboto/500.css';
+import '@fontsource/roboto/600.css';
+import '@fontsource/roboto/700.css';
 import './styles/tokens.css';
 import './styles/app.css';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';

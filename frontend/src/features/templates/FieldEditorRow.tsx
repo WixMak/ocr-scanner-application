@@ -3,10 +3,11 @@ import { useTranslation } from 'react-i18next';
 import { FIELD_TYPES, fieldTypeSchema, type TemplateField } from '../../api/schemas';
 import { BOX_DIMENSIONS, setBoxDimension, type ImageSize } from './boxGeometry';
 import { ChoiceOptionsEditor } from './ChoiceOptionsEditor';
+import { FieldFormatEditor } from './FieldFormatEditor';
 import {
   FIELD_KEY_MAX_LENGTH,
   FIELD_LABEL_MAX_LENGTH,
-  type FieldKeyProblem,
+  type FieldProblems,
 } from './templateValidation';
 import type { FieldEditorActions } from './useFieldEditor';
 import { BoxDimensionInput } from './BoxDimensionInput';
@@ -17,7 +18,9 @@ const focusElement = (element: HTMLElement | null) => element?.focus();
 
 type FieldEditorRowProps = {
   field: TemplateField;
-  keyProblem: FieldKeyProblem | undefined;
+  problems: FieldProblems;
+  /** The choice fields of the template, which the field's format can follow. */
+  choiceFields: TemplateField[];
   isSelected: boolean;
   shouldFocusKey: boolean;
   imageSize: ImageSize;
@@ -26,7 +29,8 @@ type FieldEditorRowProps = {
 
 export const FieldEditorRow = ({
   field,
-  keyProblem,
+  problems,
+  choiceFields,
   isSelected,
   shouldFocusKey,
   imageSize,
@@ -37,6 +41,7 @@ export const FieldEditorRow = ({
   const keyHintId = `${keyInputId}-hint`;
   const keyErrorId = `${keyInputId}-error`;
   const idPrefix = `field-${field.id}`;
+  const keyProblem = problems.key;
 
   const selectThisField = () => actions.select(field.id);
 
@@ -104,6 +109,13 @@ export const FieldEditorRow = ({
             </select>
           </div>
         </div>
+        <FieldFormatEditor
+          field={field}
+          choiceFields={choiceFields}
+          shouldShowProblems={problems.hasWrongDigitLengths}
+          onFocus={selectThisField}
+          onChange={(format) => actions.update(field.id, { format })}
+        />
         {field.fieldType === 'choice' ? (
           <ChoiceOptionsEditor field={field} imageSize={imageSize} actions={actions} />
         ) : (

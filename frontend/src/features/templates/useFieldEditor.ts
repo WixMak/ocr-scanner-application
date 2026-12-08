@@ -1,9 +1,17 @@
 import { useReducer } from 'react';
-import type { BoundingBox, ChoiceOption, FieldType, TemplateField } from '../../api/schemas';
+import {
+  FORMATS_BY_FIELD_TYPE,
+  type BoundingBox,
+  type ChoiceOption,
+  type FieldFormat,
+  type FieldType,
+  type FixedFieldFormat,
+  type TemplateField,
+} from '../../api/schemas';
 import { createDefaultBox, enclosingBox, moveBox, type ImageSize } from './boxGeometry';
 import { suggestUnusedKey } from './templateValidation';
 
-export type EditableFieldProperties = Pick<TemplateField, 'key' | 'label' | 'fieldType'>;
+export type EditableFieldProperties = Pick<TemplateField, 'key' | 'label' | 'fieldType' | 'format'>;
 
 export type NewOption = { optionId: string; imageSize: ImageSize };
 
@@ -48,15 +56,48 @@ const replaceOption = (
     field.options.map((option) => (option.id === optionId ? change(option) : option)),
   );
 
+const suitsType = (format: FixedFieldFormat, fieldType: FieldType): boolean =>
+  FORMATS_BY_FIELD_TYPE[fieldType].includes(format.kind);
+
+/** A format following a choice keeps its link, but only the option formats the type suits. */
+const formatSuitingType = (
+  format: FieldFormat | undefined,
+  fieldType: FieldType,
+): FieldFormat | undefined => {
+  if (format === undefined || FORMATS_BY_FIELD_TYPE[fieldType].length === 0) {
+    return undefined;
+  }
+  if (format.kind !== 'followsChoice') {
+    return suitsType(format, fieldType) ? format : undefined;
+  }
+  const suitingOptionFormats = Object.entries(format.formatsByOption).filter(([, optionFormat]) =>
+    suitsType(optionFormat, fieldType),
+  );
+  return { ...format, formatsByOption: Object.fromEntries(suitingOptionFormats) };
+};
+
+/** A format cannot follow a choice field that was removed or is no longer a choice. */
+const dropFormatsFollowingMissingChoices = (fields: TemplateField[]): TemplateField[] => {
+  const choiceFieldIds = new Set(
+    fields.filter((field) => field.fieldType === 'choice').map((field) => field.id),
+  );
+  return fields.map((field) =>
+    field.format?.kind === 'followsChoice' && !choiceFieldIds.has(field.format.choiceFieldId)
+      ? { ...field, format: undefined }
+      : field,
+  );
+};
+
 const changeFieldType = (field: TemplateField, fieldType: FieldType): TemplateField => {
+  const format = formatSuitingType(field.format, fieldType);
   if (fieldType !== 'choice') {
-    return { ...field, fieldType, options: [] };
+    return { ...field, fieldType, format, options: [] };
   }
   if (field.fieldType === 'choice') {
     return field;
   }
   const firstOption = { id: crypto.randomUUID(), label: field.label, box: field.box };
-  return { ...field, fieldType, options: [firstOption] };
+  return { ...field, fieldType, format, options: [firstOption] };
 };
 
 const updateField = (
@@ -96,8 +137,8 @@ const fieldEditorReducer = (
     case 'update':
       return {
         ...state,
-        fields: replaceField(state.fields, action.fieldId, (field) =>
-          updateField(field, action.changes),
+        fields: dropFormatsFollowingMissingChoices(
+          replaceField(state.fields, action.fieldId, (field) => updateField(field, action.changes)),
         ),
       };
     case 'setBox':
@@ -128,7 +169,9 @@ const fieldEditorReducer = (
     case 'remove':
       return {
         ...state,
-        fields: state.fields.filter((field) => field.id !== action.fieldId),
+        fields: dropFormatsFollowingMissingChoices(
+          state.fields.filter((field) => field.id !== action.fieldId),
+        ),
         selectedFieldId: state.selectedFieldId === action.fieldId ? null : state.selectedFieldId,
         addedFieldId: state.addedFieldId === action.fieldId ? null : state.addedFieldId,
       };

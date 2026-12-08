@@ -1,4 +1,4 @@
-import { CalendarDays, Hash, ListChecks, Type, type LucideIcon } from 'lucide-react';
+import { CalendarDays, Hash, ListChecks, Signature, Type, type LucideIcon } from 'lucide-react';
 import type { FieldType } from '../../api/schemas';
 
 const FIELD_TYPE_ICONS: Record<FieldType, LucideIcon> = {
@@ -6,6 +6,7 @@ const FIELD_TYPE_ICONS: Record<FieldType, LucideIcon> = {
   number: Hash,
   date: CalendarDays,
   choice: ListChecks,
+  signature: Signature,
 };
 
 type FieldTypeIconProps = {

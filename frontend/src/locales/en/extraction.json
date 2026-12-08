@@ -12,6 +12,7 @@
     "extractingHint": "Reading handwriting… this can take up to a minute for long forms."
   },
   "result": {
+    "progress": "Read {{read}} of {{total}} fields so far…",
     "summary": "Read {{total}} fields: {{confirmed}} confirmed, {{review}} need review, {{empty}} empty.",
     "notAligned": "The scan couldn't be lined up with the template, so some values may come from the wrong area. Check the preview carefully, or rescan the form flat and well lit.",
     "notAlignedPages_one": "Page {{pages}} of the scan couldn't be lined up with the template, so some values on it may come from the wrong area. Check that page in the preview, or rescan it flat and well lit.",
@@ -19,17 +20,91 @@
     "previewHeading": "Scan preview",
     "imageAlt": "Filled form lined up with the template, with each extracted value shown on its field",
     "imageAltPage": "Filled form page {{number}} lined up with the template, with each extracted value shown on its field",
+    "compareStraighteningToggle": "Compare straightening",
+    "beforeStraightening": "Before: as uploaded",
+    "afterStraightening": "After: straightened",
+    "beforeStraighteningAlt": "Filled form as it was uploaded, before it was straightened",
+    "beforeStraighteningAltPage": "Filled form page {{number}} as it was uploaded, before it was straightened",
+    "afterStraighteningAlt": "Filled form after it was straightened, before it was lined up with the template",
+    "afterStraighteningAltPage": "Filled form page {{number}} after it was straightened, before it was lined up with the template",
+    "turnedClockwise": "Turned {{angle}} clockwise to straighten it.",
+    "turnedAnticlockwise": "Turned {{angle}} anticlockwise to straighten it.",
+    "alreadyLevel": "Already level, so it wasn't turned.",
+    "cropAlt": "Area read for {{label}}",
     "fieldsHeading": "Extracted values",
     "boxLabel": "{{label}}: {{value}}, {{status}}. Go to this value.",
+    "signed": "Signed",
+    "notSigned": "Not signed",
     "noValue": "(blank)",
     "notApplicable": "—",
     "confidence": "Confidence {{confidence}}",
-    "readingsSummary_one": "{{count}} engine reading",
-    "readingsSummary_other": "{{count}} engine readings",
-    "readingsColumns": {
-      "engine": "Engine",
-      "text": "Text read",
-      "confidence": "Confidence"
+    "formatProblems": {
+      "invalidHkid": "Not a valid HKID number.",
+      "notDigits": "Should be digits only.",
+      "tooFewDigits": "Has fewer digits than this field needs.",
+      "tooManyDigits": "Has more digits than this field allows.",
+      "invalidDate": "Not a real DD/MM/YYYY date.",
+      "guessedDateSeparators": "Some 1s were taken as the date's slashes. Check the date.",
+      "futureDate": "The date is in the future.",
+      "oldDate": "The date is more than 6 months ago."
+    },
+    "readTime": "Read in {{duration}}",
+    "readByPrefix": "Read by ",
+    "modelLabels": {
+      "omlx-comb": "comb-cell-model",
+      "paddle": "trained-paddleV6-model"
+    },
+    "fellBack": "{{skippedModel}} didn't answer, so {{model}} read it.",
+    "duration": "Took {{duration}} in total."
+  },
+  "steps": {
+    "heading": "Progress",
+    "percentDone": "{{percent}}% done",
+    "now": "Step {{number}} of {{total}}: {{stage}}",
+    "stoppedAt": "Stopped at step {{number}} of {{total}}: {{stage}}",
+    "fieldCount": "{{read}} of {{total}}",
+    "stages": {
+      "uploading": "Upload",
+      "straightening": "Straighten",
+      "matchingPages": "Match pages",
+      "liningUp": "Line up",
+      "checkingBoxes": "Check boxes",
+      "readingFields": "Read fields",
+      "done": "Done"
+    },
+    "states": {
+      "finished": "finished",
+      "current": "in progress",
+      "failed": "stopped",
+      "waiting": "not started"
+    }
+  },
+  "boxCheck": {
+    "heading": "Box check (experimental, doesn't change the result)",
+    "toggle": "Box check",
+    "columns": {
+      "field": "Field",
+      "valueRead": "Value read",
+      "boxCheck": "Box classifier saw"
+    },
+    "answer": "{{answer}} ({{confidence}})",
+    "option": "{{option}}: {{answer}} ({{confidence}})",
+    "states": {
+      "empty": "Empty",
+      "normal": "Written",
+      "struck": "Crossed out",
+      "slash": "Slashed through"
+    },
+    "scripts": {
+      "digits": "Digits",
+      "english": "English",
+      "chinese": "Chinese",
+      "mixed": "Mixed"
+    },
+    "ticks": {
+      "empty": "Not ticked",
+      "ticked": "Ticked",
+      "cancelled": "Ticked, then scribbled over"
     }
   },
   "json": {

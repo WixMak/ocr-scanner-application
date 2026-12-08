@@ -4,10 +4,12 @@ import { useTranslation } from 'react-i18next';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { FileDropzone } from '../../components/FileDropzone';
 import { PageHeading } from '../../components/PageHeading';
-import { useExtractFormValues } from '../../hooks/useExtractFormValues';
+import { useStreamedExtraction } from '../../hooks/useStreamedExtraction';
 import { useTemplateList } from '../../hooks/useTemplateQueries';
 import { routeToHash } from '../../routing/routes';
+import { countFieldsRead } from './extractionView';
 import { ExtractionResultView } from './ExtractionResultView';
+import { ExtractionStepBar } from './ExtractionStepBar';
 
 const TEMPLATE_SELECT_ID = 'extraction-template';
 
@@ -16,7 +18,7 @@ export const ExtractPage = ({ initialTemplateId }: { initialTemplateId?: string 
   const templates = useTemplateList();
   const [templateId, setTemplateId] = useState(initialTemplateId ?? '');
   const [file, setFile] = useState<File | null>(null);
-  const extraction = useExtractFormValues();
+  const extraction = useStreamedExtraction();
   const canExtract = templateId !== '' && file !== null && !extraction.isPending;
 
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -71,9 +73,18 @@ export const ExtractPage = ({ initialTemplateId }: { initialTemplateId?: string 
         </div>
       </form>
 
+      {!extraction.isIdle && (
+        <ExtractionStepBar
+          stage={extraction.stage}
+          hasFailed={extraction.isError}
+          fieldCount={countFieldsRead(extraction.progress)}
+        />
+      )}
       {templates.isError && <ErrorAlert error={templates.error} />}
       {extraction.isError && <ErrorAlert error={extraction.error} />}
-      {extraction.data && <ExtractionResultView key={extraction.submittedAt} result={extraction.data} />}
+      {extraction.progress && !extraction.isError && (
+        <ExtractionResultView key={extraction.submittedAt} progress={extraction.progress} />
+      )}
     </>
   );
 };

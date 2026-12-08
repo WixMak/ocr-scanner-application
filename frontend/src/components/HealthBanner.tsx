@@ -4,12 +4,10 @@ import type { HealthStatus } from '../api/schemas';
 import { useHealthStatus } from '../hooks/useHealthStatus';
 
 const listHealthProblems = (health: HealthStatus): { key: string; model?: string }[] => {
-  if (!health.isOllamaReachable) {
-    return [{ key: 'health.ollamaUnreachable' }];
+  if (health.readingModel.isAvailable) {
+    return [];
   }
-  return [health.fastModel, health.accurateModel]
-    .filter((engine) => !engine.isAvailable)
-    .map((engine) => ({ key: 'health.modelMissing', model: engine.model }));
+  return [{ key: 'health.readingModelMissing', model: health.readingModel.model }];
 };
 
 export const HealthBanner = () => {

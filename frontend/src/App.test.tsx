@@ -1,5 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
-import i18next from 'i18next';
+import { screen, within } from '@testing-library/react';
 import { App } from './App';
 import { TEMPLATE_ID, healthyStatus, templateSummary } from './test/fixtures';
 import { mockFetch, respondWith } from './test/mockFetch';
@@ -12,10 +11,6 @@ const mockBackend = (health: unknown = healthyStatus) =>
   });
 
 describe('App', () => {
-  afterEach(async () => {
-    await act(() => i18next.changeLanguage('en'));
-  });
-
   it('shows the template list by default and marks it as the current page', async () => {
     mockBackend();
 
@@ -49,34 +44,13 @@ describe('App', () => {
     expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
   });
 
-  it('switches the interface to Simplified Chinese and remembers the choice', async () => {
-    mockBackend();
-    const { user } = renderWithProviders(<App />);
-
-    await user.selectOptions(screen.getByLabelText('Language'), '简体中文');
-
-    expect(await screen.findByRole('heading', { level: 1, name: '模板' })).toBeInTheDocument();
-    expect(document.documentElement.lang).toBe('zh-CN');
-    expect(window.localStorage.getItem('ocr-form-scanner.language')).toBe('zh-CN');
-  });
-
-  it('warns when Ollama cannot be reached', async () => {
-    mockBackend({ ...healthyStatus, isOllamaReachable: false });
+  it('names the reading model when it cannot be loaded', async () => {
+    mockBackend({ readingModel: { model: 'tuned_rec.onnx', isAvailable: false } });
 
     renderWithProviders(<App />);
 
-    expect(await screen.findByText(/Ollama can't be reached/)).toBeInTheDocument();
-  });
-
-  it('names each model that is missing from Ollama', async () => {
-    mockBackend({
-      ...healthyStatus,
-      accurateModel: { model: 'qwen3-vl:8b', isAvailable: false },
-    });
-
-    renderWithProviders(<App />);
-
-    expect(await screen.findByText(/ollama pull qwen3-vl:8b/)).toBeInTheDocument();
-    expect(screen.queryByText(/qwen3-vl:4b/)).not.toBeInTheDocument();
+    expect(
+      await screen.findByText(/The reading model tuned_rec.onnx can't be loaded/),
+    ).toBeInTheDocument();
   });
 });

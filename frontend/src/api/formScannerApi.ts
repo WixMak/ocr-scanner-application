@@ -1,12 +1,20 @@
 import { z } from 'zod';
-import { API_BASE_PATH, jsonRequestInit, requestJson, requestWithoutContent } from './client';
 import {
-  extractionResultSchema,
+  API_BASE_PATH,
+  ApiError,
+  createNetworkError,
+  jsonRequestInit,
+  requestEventStream,
+  requestJson,
+  requestWithoutContent,
+} from './client';
+import {
+  extractionEventSchema,
   healthStatusSchema,
   templateDraftSchema,
   templateSchema,
   templateSummarySchema,
-  type ExtractionResult,
+  type ExtractionProgressEvent,
   type HealthStatus,
   type Template,
   type TemplateDraft,
@@ -15,6 +23,9 @@ import {
 } from './schemas';
 
 const TEMPLATES_PATH = '/templates';
+const EXTRACTION_STREAM_PATH = '/extractions/stream';
+
+export type ExtractionRequest = { templateId: string; file: File };
 
 const toUploadBody = (file: File, extraFields: Record<string, string> = {}): FormData => {
   const body = new FormData();
@@ -56,10 +67,29 @@ export const deleteTemplate = (templateId: string): Promise<void> =>
     method: 'DELETE',
   });
 
-export const extractFormValues = (templateId: string, file: File): Promise<ExtractionResult> =>
-  requestJson('/extractions', extractionResultSchema, {
+/**
+ * Reports each step as it starts, the pages once lined up, each field as soon as it is read, then
+ * the total time. A failure part-way, or a stream that stops before the end, is thrown as an
+ * `ApiError`.
+ */
+export const streamFormExtraction = async (
+  { templateId, file }: ExtractionRequest,
+  onProgress: (event: ExtractionProgressEvent) => void,
+): Promise<void> => {
+  const events = requestEventStream(EXTRACTION_STREAM_PATH, extractionEventSchema, {
     method: 'POST',
     body: toUploadBody(file, { templateId }),
   });
+  for await (const event of events) {
+    if (event.kind === 'failed') {
+      throw new ApiError({ ...event.error, status: event.status });
+    }
+    onProgress(event);
+    if (event.kind === 'finished') {
+      return;
+    }
+  }
+  throw createNetworkError();
+};
 
 export const getHealth = (): Promise<HealthStatus> => requestJson('/health', healthStatusSchema);

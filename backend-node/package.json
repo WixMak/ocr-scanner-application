@@ -1,0 +1,49 @@
+{
+  "name": "ocr-form-scanner-backend",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Form template builder and handwriting field extraction (OpenCV + PaddleOCR)",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "start": "tsx src/server.ts",
+    "type-check": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "node --experimental-vm-modules --disable-warning=ExperimentalWarning node_modules/jest/bin/jest.js",
+    "test:only-changed": "node --experimental-vm-modules --disable-warning=ExperimentalWarning node_modules/jest/bin/jest.js --onlyChanged",
+    "test:coverage": "node --experimental-vm-modules --disable-warning=ExperimentalWarning node_modules/jest/bin/jest.js --coverage",
+    "test:integration": "RUN_INTEGRATION=true node --experimental-vm-modules --disable-warning=ExperimentalWarning node_modules/jest/bin/jest.js integration",
+    "score-detection": "tsx scripts/scoreDetection.ts",
+    "score-reading": "tsx scripts/scoreReading.ts",
+    "export-golden-crops": "tsx scripts/exportGoldenCrops.ts",
+    "import-filler-batch": "tsx scripts/importFillerBatch.ts",
+    "make-sample-forms": "tsx scripts/makeSampleForms.ts"
+  },
+  "dependencies": {
+    "@fastify/cors": "^11.4.3",
+    "@fastify/multipart": "^10.1.9",
+    "@techstark/opencv-js": "4.10.0-release.1",
+    "dayjs": "^1.11.23",
+    "fastify": "^5.12.8",
+    "mupdf": "1.28.6",
+    "onnxruntime-node": "^1.31.1",
+    "sharp": "^0.35.6",
+    "tsx": "^4.23.15",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@jest/globals": "^30.5.2",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^26.6.11",
+    "eslint": "^9.39.5",
+    "globals": "^17.14.0",
+    "jest": "^30.5.2",
+    "ts-jest": "^29.4.15",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}
