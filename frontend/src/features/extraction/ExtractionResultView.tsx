@@ -107,7 +107,12 @@ export const ExtractionResultView = ({ progress }: { progress: ExtractionProgres
         <ExtractedValuesPanel
           fieldViews={currentPageFields}
           pageNumber={isMultiPage ? currentPage.pageIndex + 1 : null}
-          hasBoxChecks={fieldViews.some((field) => isReadFieldView(field) && field.boxCheck !== undefined)}
+          availableChecks={{
+            boxCheck: fieldViews.some((field) => isReadFieldView(field) && field.boxCheck !== undefined),
+            writingLines: fieldViews.some(
+              (field) => isReadFieldView(field) && field.writingLines !== undefined,
+            ),
+          }}
           formatConfidence={(confidence) => percentFormatter.format(confidence)}
           formatDuration={(durationMs) => formatDurationInSeconds(durationMs, i18n.language)}
           onValueChange={updateValue}

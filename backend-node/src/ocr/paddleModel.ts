@@ -1,5 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import {
+  DETECTION_CHANNEL_COUNT,
+  type DetectionInput,
+  type DetectionModel,
+  type TextProbabilityMap,
+} from './paddleDetection.js';
+import {
   COLOUR_CHANNEL_COUNT,
   MIN_MODEL_INPUT_WIDTH_PX,
   MODEL_INPUT_HEIGHT_PX,
@@ -14,6 +20,7 @@ import {
 const BATCH_SIZE = 1;
 
 const loadedRecognizers = new Map<string, Promise<PaddleRecognizer>>();
+const loadedDetectors = new Map<string, Promise<DetectionModel>>();
 
 const loadRecognitionModel = async (modelPath: string): Promise<RecognitionModel> => {
   // Imported on first use, so the native runtime only loads when a scan is read with Paddle.
@@ -64,5 +71,40 @@ export const loadPaddleRecognizer = (paths: PaddleModelPaths): Promise<PaddleRec
   const loading = loadRecognizer(paths);
   loadedRecognizers.set(key, loading);
   loading.catch(() => loadedRecognizers.delete(key));
+  return loading;
+};
+
+const loadDetectionModel = async (modelPath: string): Promise<DetectionModel> => {
+  const { InferenceSession, Tensor } = await import('onnxruntime-node');
+  const session = await InferenceSession.create(modelPath);
+  const [inputName] = session.inputNames;
+  const [outputName] = session.outputNames;
+  if (inputName === undefined || outputName === undefined) {
+    throw new Error(`The model '${modelPath}' has no input or output.`);
+  }
+
+  const findText = async ({ pixels, height, width }: DetectionInput): Promise<TextProbabilityMap> => {
+    const dims = [BATCH_SIZE, DETECTION_CHANNEL_COUNT, height, width];
+    const outputs = await session.run({ [inputName]: new Tensor('float32', pixels, dims) });
+    const output = outputs[outputName];
+    const [, , mapHeight, mapWidth] = output?.dims ?? [];
+    if (!(output?.data instanceof Float32Array) || mapHeight === undefined || mapWidth === undefined) {
+      throw new Error(`The model '${modelPath}' did not give text probabilities.`);
+    }
+    return { values: output.data, height: mapHeight, width: mapWidth };
+  };
+
+  return { findText };
+};
+
+/** Loads each text detection model once and shares it; a failed load is forgotten, as above. */
+export const loadPaddleDetector = (modelPath: string): Promise<DetectionModel> => {
+  const loaded = loadedDetectors.get(modelPath);
+  if (loaded !== undefined) {
+    return loaded;
+  }
+  const loading = loadDetectionModel(modelPath);
+  loadedDetectors.set(modelPath, loading);
+  loading.catch(() => loadedDetectors.delete(modelPath));
   return loading;
 };

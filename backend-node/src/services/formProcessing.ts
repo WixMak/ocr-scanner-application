@@ -18,11 +18,12 @@ import {
   leaveOutPrintedLines,
 } from '../imaging/ink.js';
 import { cropBox, encodeJpegDataUrl, enclosingBox, normalisePageWidth } from '../imaging/page.js';
-import type { Raster } from '../imaging/raster.js';
+import type { Raster, RowRange } from '../imaging/raster.js';
 import { hasStrikeThroughLine, type FieldCrops } from '../imaging/strikeThrough.js';
+import { findWritingLineBands } from '../imaging/writingLines.js';
 import { stripLeadingLabel } from '../ocr/textNormalisation.js';
 import type { BoxClassifier } from '../ocr/boxClassifier.js';
-import type { CropReader, FieldValueReader } from '../ocr/types.js';
+import type { CropReader, FieldValueReader, Reading } from '../ocr/types.js';
 import type {
   BoundingBox,
   BoxCheck,
@@ -144,6 +145,7 @@ type FieldToRead = {
   writingOnly: Raster;
   linesKeptCrop: Raster;
   isCombField: boolean;
+  writingLineBands: RowRange[];
 };
 
 /** A blank or signature field is finished once cropped; any other field still needs the reader. */
@@ -551,11 +553,26 @@ const prepareWrittenField = async (
     writingOnly,
     linesKeptCrop,
     isCombField: hasCombCells(crops.blankCrop),
+    writingLineBands: findWritingLineBands(crops.blankCrop),
   };
 };
 
+/** The lines of writing found by the engine that split the crop into lines, if one did. */
+const addWritingLines = (field: ExtractedField, readings: readonly Reading[]): ExtractedField => {
+  const writingLines = readings.find((reading) => reading.writingLines !== undefined)?.writingLines;
+  return writingLines === undefined ? field : { ...field, writingLines };
+};
+
 const readWrittenField = async (
-  { field, croppedField, crops, writingOnly, linesKeptCrop, isCombField }: FieldToRead,
+  {
+    field,
+    croppedField,
+    crops,
+    writingOnly,
+    linesKeptCrop,
+    isCombField,
+    writingLineBands,
+  }: FieldToRead,
   {
     reader,
     today,
@@ -571,11 +588,12 @@ const readWrittenField = async (
     linesKeptCrop,
     format,
     isCombField,
+    writingLineBands,
   });
   const { value, problem } = checkFormat(reading.value);
   // A line through the writing may be a correction, which a person must check was the signer's.
   const needsReview = value === '' || problem !== undefined || hasStrikeThroughLine(crops);
-  return {
+  const readField: ExtractedField = {
     ...croppedField,
     value,
     confidence: roundToDecimals(reading.confidence, CONFIDENCE_DECIMALS),
@@ -593,6 +611,7 @@ const readWrittenField = async (
       0,
     ),
   };
+  return addWritingLines(readField, reading.readings);
 };
 
 const findTickedOptions = (

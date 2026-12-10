@@ -4,7 +4,8 @@ import { createBoxClassifier, type BoxClassifier } from '../ocr/boxClassifier.js
 import { loadBoxClassifierModel } from '../ocr/boxClassifierModel.js';
 import { createCombRoutedFieldReader, createSingleEngineFieldReader } from '../ocr/fieldReaders.js';
 import { createOmlxRecognitionEngine, type OmlxConnection } from '../ocr/omlxRecognition.js';
-import { loadPaddleRecognizer } from '../ocr/paddleModel.js';
+import { createWritingLineFinder, type DetectionModel } from '../ocr/paddleDetection.js';
+import { loadPaddleDetector, loadPaddleRecognizer } from '../ocr/paddleModel.js';
 import {
   createPaddleRecognitionEngine,
   type PaddleModelPaths,
@@ -15,6 +16,7 @@ import { openCvFieldDetector, type BlankFormFieldDetector } from '../services/fi
 import { TemplateStore } from '../services/templateStore.js';
 
 type LoadRecognizer = (paths: PaddleModelPaths) => Promise<PaddleRecognizer>;
+type LoadDetector = (modelPath: string) => Promise<DetectionModel>;
 
 export type AppDependencies = {
   settings: Settings;
@@ -52,6 +54,21 @@ export const createPaddleEngine = (
 ): CropReader =>
   createPaddleRecognitionEngine({ ...toPaddleModelPaths(settings), loadRecognizer });
 
+/** Reads handwritten values like `createPaddleEngine`, line by line where it finds several. */
+export const createValuePaddleEngine = (
+  settings: Settings,
+  loadRecognizer: LoadRecognizer = loadPaddleRecognizer,
+  loadDetector: LoadDetector = loadPaddleDetector,
+): CropReader =>
+  createPaddleRecognitionEngine({
+    ...toPaddleModelPaths(settings),
+    loadRecognizer,
+    findWritingLines: createWritingLineFinder({
+      modelPath: settings.paddleDetectionModelPath,
+      loadDetector,
+    }),
+  });
+
 /** Reads comb fields, when an oMLX server for them is set. */
 const createCombEngine = (settings: Settings): CropReader | undefined => {
   const connection = toCombOmlxConnection(settings);
@@ -62,9 +79,10 @@ const createCombEngine = (settings: Settings): CropReader | undefined => {
 export const createReadingEngines = (
   settings: Settings,
   loadRecognizer: LoadRecognizer = loadPaddleRecognizer,
+  loadDetector: LoadDetector = loadPaddleDetector,
 ): CropReader[] => {
   const combEngine = createCombEngine(settings);
-  const engine = createPaddleEngine(settings, loadRecognizer);
+  const engine = createValuePaddleEngine(settings, loadRecognizer, loadDetector);
   return combEngine === undefined ? [engine] : [engine, combEngine];
 };
 
@@ -72,8 +90,9 @@ export const createReadingEngines = (
 export const createFieldValueReader = (
   settings: Settings,
   loadRecognizer: LoadRecognizer = loadPaddleRecognizer,
+  loadDetector: LoadDetector = loadPaddleDetector,
 ): FieldValueReader => {
-  const engine = createPaddleEngine(settings, loadRecognizer);
+  const engine = createValuePaddleEngine(settings, loadRecognizer, loadDetector);
   const combEngine = createCombEngine(settings);
   const { confidenceThreshold } = settings;
   if (combEngine === undefined) {

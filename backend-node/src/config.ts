@@ -46,6 +46,11 @@ const settingsSchema = z.object({
   // This one reads Chinese...
   paddleModelPath: z.string().default(join(BACKEND_ROOT, 'models', 'paddle', 'PP-OCRv6_medium_rec.onnx')),
   paddleDictionaryPath: z.string().default(join(BACKEND_ROOT, 'models', 'paddle', 'ppocrv6_dict.txt')),
+  // A text detection model that finds the lines of writing in each field, so a field written on
+  // several lines is read line by line. Without the file, the blank form's ruled lines are used.
+  paddleDetectionModelPath: z
+    .string()
+    .default(join(BACKEND_ROOT, 'models', 'paddle', 'PP-OCRv6_small_det.onnx')),
   // ...and this one reads digits and English.
   paddleEnglishModelPath: z
     .string()
