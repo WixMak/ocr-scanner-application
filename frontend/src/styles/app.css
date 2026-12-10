@@ -718,7 +718,7 @@ a {
 @media (min-width: 1024px) {
   .editor__body,
   .result__body {
-    grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
+    grid-template-columns: minmax(0, 3fr) minmax(340px, 2fr);
   }
 
   .editor__fields,
