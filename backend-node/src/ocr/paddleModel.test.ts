@@ -49,7 +49,7 @@ jest.unstable_mockModule('onnxruntime-node', () => ({
   },
 }));
 
-const { loadPaddleRecognizer } = await import('./paddleModel.js');
+const { loadPaddleDetector, loadPaddleRecognizer } = await import('./paddleModel.js');
 
 let tempDir: { dataDir: string; cleanUp: () => void };
 let modelNumber = 0;
@@ -125,5 +125,51 @@ describe('loadPaddleRecognizer', () => {
     await expect(loadPaddleRecognizer(writeModelFiles())).rejects.toThrow(
       'did not give character probabilities',
     );
+  });
+});
+
+describe('loadPaddleDetector', () => {
+  const DETECTION_INPUT = { pixels: new Float32Array(3 * 64 * 96), height: 64, width: 96 };
+  const detectionOutput = { data: new Float32Array(64 * 96), dims: [1, 1, 64, 96] };
+
+  it('loads the model and finds text in a crop', async () => {
+    sessionOptions = { output: detectionOutput };
+
+    const model = await loadPaddleDetector(join(tempDir.dataDir, 'det-1.onnx'));
+    const probabilities = await model.findText(DETECTION_INPUT);
+
+    expect(probabilities).toMatchObject({ height: 64, width: 96 });
+    expect(probabilities.values).toHaveLength(64 * 96);
+    expect(sentTensors.map((tensor) => [tensor.type, tensor.dims])).toEqual([['float32', [1, 3, 64, 96]]]);
+  });
+
+  it('loads each model once and tries again after a failed load', async () => {
+    const modelPath = join(tempDir.dataDir, 'det-2.onnx');
+    shouldFailToCreate = true;
+    await expect(loadPaddleDetector(modelPath)).rejects.toThrow('Load model failed');
+    shouldFailToCreate = false;
+
+    const [first, second] = await Promise.all([loadPaddleDetector(modelPath), loadPaddleDetector(modelPath)]);
+
+    expect(first).toBe(second);
+    expect(createdSessions).toEqual([modelPath]);
+  });
+
+  it('refuses a model without an input', async () => {
+    sessionOptions = { inputNames: [] };
+
+    await expect(loadPaddleDetector(join(tempDir.dataDir, 'det-3.onnx'))).rejects.toThrow(
+      'has no input or output',
+    );
+  });
+
+  it.each([
+    ['not text probabilities', { output: { data: new Int32Array(4), dims: [1, 1, 2, 2] } }],
+    ['missing', { hasNoOutput: true }],
+  ])('refuses a model whose output is %s', async (_, options: SessionOptions) => {
+    sessionOptions = options;
+    const model = await loadPaddleDetector(join(tempDir.dataDir, `det-${String(options.hasNoOutput)}.onnx`));
+
+    await expect(model.findText(DETECTION_INPUT)).rejects.toThrow('did not give text probabilities');
   });
 });

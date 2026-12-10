@@ -1,5 +1,11 @@
-import type { Raster } from '../imaging/raster.js';
-import type { BoundingBox, FieldStatus, FieldType, FormatRule } from '../schemas.js';
+import type { Raster, RowRange } from '../imaging/raster.js';
+import type {
+  BoundingBox,
+  FieldStatus,
+  FieldType,
+  FormatRule,
+  WritingLines,
+} from '../schemas.js';
 import type { AllowedCharacters } from './allowedCharacters.js';
 
 export type TextLine = {
@@ -17,6 +23,8 @@ export type Reading = {
   text: string;
   confidence: number;
   durationMs: number;
+  /** How the engine split the crop into lines of writing; left out by engines that read it whole. */
+  writingLines?: WritingLines;
 };
 
 export type FieldReading = {
@@ -29,6 +37,8 @@ export type FieldReading = {
 export type ReadCropOptions = {
   /** When given, the reader picks only from these characters; otherwise from any it knows. */
   allowedCharacters?: AllowedCharacters;
+  /** Rows of the crop that each hold one line of writing; with two or more, each line is read alone. */
+  writingLineBands?: readonly RowRange[];
 };
 
 export type CropReader = {
@@ -43,6 +53,8 @@ export type ReadFieldOptions = {
   format?: FormatRule;
   /** The blank form prints walls between character cells across the field. */
   isCombField?: boolean;
+  /** Rows of the crop between the blank form's lines across the field, each holding one line of writing. */
+  writingLineBands?: readonly RowRange[];
 };
 
 export type FieldValueReader = {

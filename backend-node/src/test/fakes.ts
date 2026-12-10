@@ -1,5 +1,5 @@
 import { BoxClassifierUnavailableError } from '../errors.js';
-import type { Raster } from '../imaging/raster.js';
+import type { Raster, RowRange } from '../imaging/raster.js';
 import type { BoxClassifier, WrittenBoxCheck } from '../ocr/boxClassifier.js';
 import type {
   CropReader,
@@ -15,6 +15,7 @@ import type {
   FormatRule,
   HeadResult,
   TickState,
+  WritingLines,
 } from '../schemas.js';
 import type { BlankFormFieldDetector, DetectedSlot } from '../services/fieldDetection.js';
 
@@ -56,6 +57,7 @@ export type FakeFieldReader = FieldValueReader & {
   linesKeptCrops: Raster[];
   formats: (FormatRule | undefined)[];
   combFieldAnswers: (boolean | undefined)[];
+  writingLineBands: (readonly RowRange[] | undefined)[];
 };
 
 type FakeFieldReaderOptions = {
@@ -64,6 +66,7 @@ type FakeFieldReaderOptions = {
   status?: FieldStatus;
   durationMs?: number;
   fellBackFrom?: string;
+  writingLines?: WritingLines;
 };
 
 export const createFakeFieldReader = ({
@@ -72,6 +75,7 @@ export const createFakeFieldReader = ({
   status = 'confirmed',
   durationMs = 1200,
   fellBackFrom,
+  writingLines,
 }: FakeFieldReaderOptions = {}): FakeFieldReader => {
   const reader: FakeFieldReader = {
     value,
@@ -81,15 +85,17 @@ export const createFakeFieldReader = ({
     linesKeptCrops: [],
     formats: [],
     combFieldAnswers: [],
+    writingLineBands: [],
     readField: async (
       crop,
       fieldType,
-      { linesKeptCrop, format, isCombField } = {},
+      { linesKeptCrop, format, isCombField, writingLineBands } = {},
     ): Promise<FieldReading> => {
       reader.fieldTypes.push(fieldType);
       reader.crops.push(crop);
       reader.formats.push(format);
       reader.combFieldAnswers.push(isCombField);
+      reader.writingLineBands.push(writingLineBands);
       if (linesKeptCrop !== undefined) {
         reader.linesKeptCrops.push(linesKeptCrop);
       }
@@ -98,7 +104,15 @@ export const createFakeFieldReader = ({
         confidence,
         status,
         readings: [
-          { engine: 'fake', model: 'fake-model', fellBackFrom, text: value, confidence, durationMs },
+          {
+            engine: 'fake',
+            model: 'fake-model',
+            fellBackFrom,
+            text: value,
+            confidence,
+            durationMs,
+            writingLines,
+          },
         ],
       };
     },

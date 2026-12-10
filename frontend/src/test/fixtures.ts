@@ -161,6 +161,20 @@ export const extractionResult: ExtractionResult = {
         state: { label: 'normal', confidence: 0.99 },
         script: { label: 'chinese', confidence: 0.96 },
       },
+      writingLines: {
+        source: 'detection',
+        cropWidth: 600,
+        cropHeight: 120,
+        textRegions: [
+          { top: 12, bottom: 52, left: 20, right: 240 },
+          { top: 14, bottom: 50, left: 260, right: 420 },
+          { top: 66, bottom: 108, left: 20, right: 300 },
+        ],
+        lines: [
+          { top: 12, bottom: 59 },
+          { top: 59, bottom: 108 },
+        ],
+      },
     },
     {
       fieldId: phoneField.id,
@@ -181,6 +195,13 @@ export const extractionResult: ExtractionResult = {
         kind: 'written',
         state: { label: 'struck', confidence: 0.81 },
         script: { label: 'digits', confidence: 0.97 },
+      },
+      writingLines: {
+        source: 'ruledLines',
+        cropWidth: 500,
+        cropHeight: 60,
+        textRegions: [],
+        lines: [{ top: 8, bottom: 52 }],
       },
     },
     {

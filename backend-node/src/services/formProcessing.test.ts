@@ -21,6 +21,7 @@ import type {
   FormFormat,
   Template,
   TemplateField,
+  WritingLines,
 } from '../schemas.js';
 import {
   createFakeBoxClassifier,
@@ -59,6 +60,8 @@ import {
 import { TemplateStore } from './templateStore.js';
 
 const UNWRITTEN_END_WIDTH_PX = 200;
+// A ruled line halfway down the name answer box, making room for two lines of writing.
+const SECOND_LINE_RULE_Y = 203;
 const FIELD_CROP_MARGIN_PX = 8;
 const SCAN_TILT_DEGREES = 3;
 const MAX_TILT_LEFT_DEGREES = 0.1;
@@ -370,6 +373,39 @@ describe('extractFormValues', () => {
     });
   });
 
+  it('adds the lines of writing the reader found, without changing the value', async () => {
+    const writingLines: WritingLines = {
+      source: 'detection',
+      cropWidth: 260,
+      cropHeight: 50,
+      textRegions: [{ top: 10, bottom: 40, left: 12, right: 220 }],
+      lines: [{ top: 6, bottom: 44 }],
+    };
+    const blankForm = makeBlankForm();
+    const template = await createTemplateFrom([blankForm]);
+
+    const result = await extract(
+      [writeOnForm(blankForm, 'Chan')],
+      template,
+      createFakeFieldReader({ writingLines }),
+    );
+
+    expect(result.fields[0]).toMatchObject({
+      value: 'Chan Tai Man',
+      status: 'confirmed',
+      writingLines,
+    });
+  });
+
+  it('leaves the lines of writing out when the reader did not split the field into lines', async () => {
+    const blankForm = makeBlankForm();
+    const template = await createTemplateFrom([blankForm]);
+
+    const result = await extract([writeOnForm(blankForm, 'Chan')], template, createFakeFieldReader());
+
+    expect(result.fields[0]).not.toHaveProperty('writingLines');
+  });
+
   it('sends a field with a line drawn through its block capitals for review, however sure the reader is', async () => {
     const blankForm = makeBlankForm();
     const template = await createTemplateFrom([blankForm]);
@@ -485,6 +521,30 @@ describe('extractFormValues', () => {
     await extract([writeOnForm(combForm, 'Chan')], template, reader);
 
     expect(reader.combFieldAnswers).toEqual([true]);
+  });
+
+  it('tells the reader the rows of each line of a field ruled for two lines', async () => {
+    const secondLineRuleStart = [NAME_UNDERLINE_LEFT, SECOND_LINE_RULE_Y] as const;
+    const secondLineRuleEnd = [NAME_UNDERLINE_RIGHT, SECOND_LINE_RULE_Y] as const;
+    const twoLineForm = drawOn(makeBlankForm(), (canvas) => {
+      drawLine(canvas, secondLineRuleStart, secondLineRuleEnd, { thickness: 3 });
+    });
+    const template = await createTemplateFrom([twoLineForm]);
+    const reader = createFakeFieldReader();
+
+    await extract([writeOnForm(twoLineForm, 'Chan')], template, reader);
+
+    expect(reader.writingLineBands[0]).toHaveLength(2);
+  });
+
+  it('tells the reader a field with one underline has one line of writing', async () => {
+    const blankForm = makeBlankForm();
+    const template = await createTemplateFrom([blankForm]);
+    const reader = createFakeFieldReader();
+
+    await extract([writeOnForm(blankForm, 'Chan')], template, reader);
+
+    expect(reader.writingLineBands[0]).toHaveLength(1);
   });
 
   it('tells the reader a field with a plain underline is not a comb', async () => {

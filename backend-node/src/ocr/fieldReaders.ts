@@ -25,11 +25,11 @@ export const createSingleEngineFieldReader = ({
   readField: async (
     crop: Raster,
     fieldType: FieldType,
-    { format }: ReadFieldOptions = {},
+    { format, writingLineBands }: ReadFieldOptions = {},
   ): Promise<FieldReading> => {
     const allowedCharacters = allowedCharactersFor(fieldType, format);
     return toFieldReadingAtThreshold(
-      await engine.read(crop, { allowedCharacters }),
+      await engine.read(crop, { allowedCharacters, writingLineBands }),
       confidenceThreshold,
     );
   },

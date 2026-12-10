@@ -2,6 +2,7 @@ import { jest } from '@jest/globals';
 import { readSettings } from '../config.js';
 import { createRaster } from '../imaging/raster.js';
 import { OMLX_COMB_ENGINE_NAME } from '../ocr/omlxRecognition.js';
+import type { DetectionModel } from '../ocr/paddleDetection.js';
 import {
   PADDLE_ENGINE_NAME,
   type PaddleModelPaths,
@@ -14,6 +15,7 @@ import {
   createPaddleEngine,
   createReadingEngines,
   createReadingModelCheck,
+  createValuePaddleEngine,
 } from './dependencies.js';
 
 const CROP = createRaster(40, 20, 3, 255);
@@ -26,6 +28,11 @@ const recognizerReadingSeven: PaddleRecognizer = {
 };
 
 const failToLoad = async (): Promise<PaddleRecognizer> => {
+  throw new Error('no such file');
+};
+
+// Field value readers are given this, so no test loads a real detection model from the default path.
+const noDetector = async (): Promise<DetectionModel> => {
   throw new Error('no such file');
 };
 
@@ -85,9 +92,57 @@ describe('createPaddleEngine', () => {
   });
 });
 
+/** Records the detection model paths asked for; finds no text, so every crop is read whole. */
+const recordDetectorPaths = () => {
+  const detectorPaths: string[] = [];
+  const loadDetector = async (modelPath: string): Promise<DetectionModel> => {
+    detectorPaths.push(modelPath);
+    return {
+      findText: async ({ height, width }) => ({
+        values: new Float32Array(height * width),
+        height,
+        width,
+      }),
+    };
+  };
+  return { detectorPaths, loadDetector };
+};
+
+describe('createValuePaddleEngine', () => {
+  it('finds the lines of writing with the detection model named in the settings', async () => {
+    const { detectorPaths, loadDetector } = recordDetectorPaths();
+    const settings = readSettings({ OCR_PADDLE_DETECTION_MODEL_PATH: '/tuned/det.onnx' });
+    const engine = createValuePaddleEngine(settings, async () => recognizerReadingSeven, loadDetector);
+
+    const reading = await engine.read(CROP);
+
+    expect(reading).toMatchObject({ engine: PADDLE_ENGINE_NAME, text: '7' });
+    expect(detectorPaths).toEqual(['/tuned/det.onnx']);
+  });
+
+  it('reads printed labels without the detection model', async () => {
+    const { detectorPaths } = recordDetectorPaths();
+
+    await createPaddleEngine(readSettings({}), async () => recognizerReadingSeven).read(CROP);
+
+    expect(detectorPaths).toEqual([]);
+  });
+});
+
 describe('createFieldValueReader', () => {
+  it('reads field values with the detection model too', async () => {
+    const { detectorPaths, loadDetector } = recordDetectorPaths();
+    const settings = readSettings({ OCR_PADDLE_DETECTION_MODEL_PATH: '/tuned/det.onnx' });
+    const reader = createFieldValueReader(settings, async () => recognizerReadingSeven, loadDetector);
+
+    await reader.readField(CROP, 'text');
+
+    expect(detectorPaths).toEqual(['/tuned/det.onnx']);
+  });
+
+
   it('reads a field once with the PaddleOCR model', async () => {
-    const reader = createFieldValueReader(readSettings({}), async () => recognizerReadingSeven);
+    const reader = createFieldValueReader(readSettings({}), async () => recognizerReadingSeven, noDetector);
 
     const reading = await reader.readField(CROP, 'number');
 
@@ -96,7 +151,7 @@ describe('createFieldValueReader', () => {
   });
 
   it('reports a model that cannot be loaded as unavailable', async () => {
-    const reader = createFieldValueReader(readSettings({}), failToLoad);
+    const reader = createFieldValueReader(readSettings({}), failToLoad, noDetector);
 
     await expect(reader.readField(CROP, 'text')).rejects.toMatchObject({
       code: 'ocr_engine_unavailable',
@@ -105,7 +160,7 @@ describe('createFieldValueReader', () => {
 
   it('reads a comb field with the main model while no comb model is set', async () => {
     const { requestedPaths, loadRecognizer } = recordRequestedPaths();
-    const reader = createFieldValueReader(readSettings(MAIN_MODEL_SETTINGS), loadRecognizer);
+    const reader = createFieldValueReader(readSettings(MAIN_MODEL_SETTINGS), loadRecognizer, noDetector);
 
     const reading = await reader.readField(CROP, 'number', { isCombField: true });
 
@@ -116,7 +171,7 @@ describe('createFieldValueReader', () => {
   it('reads a comb field with the oMLX comb model and any other field with the main model', async () => {
     const fetchSpy = answerCombReads();
     const { requestedPaths, loadRecognizer } = recordRequestedPaths();
-    const reader = createFieldValueReader(readSettings(COMB_MODEL_SETTINGS), loadRecognizer);
+    const reader = createFieldValueReader(readSettings(COMB_MODEL_SETTINGS), loadRecognizer, noDetector);
 
     const combReading = await reader.readField(CROP, 'number', { isCombField: true });
     const otherReading = await reader.readField(CROP, 'text', { isCombField: false });
@@ -143,7 +198,7 @@ describe('createReadingEngines', () => {
   it('warms up the oMLX comb model too once it is set', async () => {
     const fetchSpy = answerCombReads();
     const { requestedPaths, loadRecognizer } = recordRequestedPaths();
-    const engines = createReadingEngines(readSettings(COMB_MODEL_SETTINGS), loadRecognizer);
+    const engines = createReadingEngines(readSettings(COMB_MODEL_SETTINGS), loadRecognizer, noDetector);
 
     await Promise.all(engines.map((engine) => engine.read(CROP)));
 

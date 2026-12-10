@@ -1,10 +1,24 @@
 import { parse } from 'node:path';
 import { PaddleModelUnavailableError } from '../errors.js';
 import { cv } from '../imaging/openCv.js';
-import { fromMat, isEmptyRaster, toMat, withMatScope, type Raster } from '../imaging/raster.js';
+import {
+  fromMat,
+  isEmptyRaster,
+  toMat,
+  withMatScope,
+  type Raster,
+  type RowRange,
+} from '../imaging/raster.js';
 import { cropToWriting } from '../imaging/writingBox.js';
+import { splitIntoWritingLines } from '../imaging/writingLines.js';
 import { millisecondsSince, startTimer } from '../timing.js';
 import type { AllowedCharacters } from './allowedCharacters.js';
+import type { WritingLines } from '../schemas.js';
+import {
+  NO_WRITING_LINES_FOUND,
+  type DetectedWritingLines,
+  type WritingLineFinder,
+} from './paddleDetection.js';
 import type { CropReader, ReadCropOptions, Reading } from './types.js';
 
 export const PADDLE_ENGINE_NAME = 'paddle';
@@ -173,19 +187,62 @@ export const decodeCharacters = (
   return { text, confidence: Math.min(...kept.map(({ probability }) => probability)) };
 };
 
+type LineReading = { text: string; confidence: number };
+
+/**
+ * Lines read one at a time make one value, joined by spaces. The least certain line's confidence
+ * stands for the value, so a line of writing read as nothing sends it for review.
+ */
+const joinLineReadings = (lineReadings: readonly LineReading[]): LineReading => {
+  const text = lineReadings
+    .map((lineReading) => lineReading.text)
+    .filter((lineText) => lineText !== '')
+    .join(SPACE_CHARACTER);
+  if (text === '') {
+    return { text, confidence: UNREADABLE_CONFIDENCE };
+  }
+  return { text, confidence: Math.min(...lineReadings.map(({ confidence }) => confidence)) };
+};
+
+/** The detection model's lines where it found any, or else the blank form's ruled lines. */
+const chooseWritingLines = (
+  crop: Raster,
+  detected: DetectedWritingLines,
+  ruledLineBands: readonly RowRange[],
+): WritingLines => {
+  const cropSize = { cropWidth: crop.width, cropHeight: crop.height };
+  if (detected.lines.length > 0) {
+    return { source: 'detection', ...cropSize, ...detected };
+  }
+  if (ruledLineBands.length > 0) {
+    return {
+      source: 'ruledLines',
+      ...cropSize,
+      textRegions: detected.textRegions,
+      lines: [...ruledLineBands],
+    };
+  }
+  return { source: 'none', ...cropSize, textRegions: detected.textRegions, lines: [] };
+};
+
 type PaddleRecognitionEngineOptions = PaddleModelPaths & {
   loadRecognizer: (paths: PaddleModelPaths) => Promise<PaddleRecognizer>;
+  /** Finds the lines of writing in a crop; where it finds none, the blank form's ruled lines are used. */
+  findWritingLines?: WritingLineFinder;
 };
 
 /**
  * Reads a cropped field with a PaddleOCR recognition model, run on this machine's CPU. The crop is
  * first cut to its writing: the model reads one line 48 px high, so the empty label area of a tall
- * field box would otherwise shrink the writing.
+ * field box would otherwise shrink the writing. For the same reason a field with several lines of
+ * writing is read one line at a time: the lines the detection model finds, or else the blank form's
+ * ruled lines.
  */
 export const createPaddleRecognitionEngine = ({
   modelPath,
   dictionaryPath,
   loadRecognizer,
+  findWritingLines = async () => NO_WRITING_LINES_FOUND,
 }: PaddleRecognitionEngineOptions): CropReader => {
   const modelName = parse(modelPath).name;
   const getRecognizer = async (): Promise<PaddleRecognizer> => {
@@ -209,8 +266,18 @@ export const createPaddleRecognitionEngine = ({
       return toReading({ text: '', confidence: UNREADABLE_CONFIDENCE });
     }
     const { model, characters } = await getRecognizer();
-    const input = toModelInput(cropToWriting(crop));
-    return toReading(decodeCharacters(await model.classify(input), characters, options));
+    const readLine = async (line: Raster): Promise<LineReading> =>
+      decodeCharacters(await model.classify(toModelInput(cropToWriting(line))), characters, options);
+    const writingLines = chooseWritingLines(
+      crop,
+      await findWritingLines(crop),
+      options.writingLineBands ?? [],
+    );
+    const lines = splitIntoWritingLines(crop, writingLines.lines);
+    return {
+      ...toReading(joinLineReadings(await Promise.all(lines.map(readLine)))),
+      writingLines,
+    };
   };
 
   return { name: PADDLE_ENGINE_NAME, read };
