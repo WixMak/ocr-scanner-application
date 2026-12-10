@@ -940,6 +940,46 @@ a {
   align-self: flex-start;
 }
 
+.form-formats {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.form-formats__list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  align-items: start;
+}
+
+.format-row {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.format-row .button--ghost-danger {
+  align-self: flex-start;
+}
+
+.format-row__date-window {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.checkbox-control {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target-size);
+}
+
+.checkbox-control input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--color-primary);
+}
+
 .choice-options {
   display: flex;
   flex-direction: column;

@@ -21,6 +21,7 @@ import {
   type TemplateUpdate,
 } from '../schemas.js';
 import { sortedBy } from '../utils/ordering.js';
+import { upgradeLegacyFormats } from './legacyFormats.js';
 
 const STORED_ID_PATTERN = /^[0-9a-f]{32}$/;
 const TEMPLATE_FILE_SUFFIX = '.json';
@@ -61,7 +62,8 @@ const readPageSize = async (path: string): Promise<PageSize> => {
   }
 };
 
-const parseTemplate = (content: string): Template => templateSchema.parse(JSON.parse(content));
+const parseTemplate = (content: string): Template =>
+  templateSchema.parse(upgradeLegacyFormats(JSON.parse(content)));
 
 /** Keeps templates as JSON + one blank-form PNG per page. Filled-in scans are never stored. */
 export class TemplateStore {
@@ -103,6 +105,7 @@ export class TemplateStore {
       id: createStoredId(),
       name: request.name,
       pages,
+      formats: request.formats ?? [],
       fields: request.fields,
       createdAt: now,
       updatedAt: now,
@@ -120,6 +123,7 @@ export class TemplateStore {
     const updated: Template = {
       ...existing,
       name: request.name,
+      formats: request.formats ?? [],
       fields: request.fields,
       updatedAt: nowAsTimestamp(),
     };

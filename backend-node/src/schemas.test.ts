@@ -32,10 +32,10 @@ describe('templateFieldSchema', () => {
   });
 
   it.each([
-    ['text', { kind: 'hkid' }],
-    ['text', { kind: 'digits' }],
-    ['number', { kind: 'digits', minLength: 3, maxLength: 3 }],
-    ['date', { kind: 'recentDate' }],
+    ['text', { kind: 'common', name: 'hkid' }],
+    ['text', { kind: 'common', name: 'englishName' }],
+    ['number', { kind: 'common', name: 'hkPhoneNumber' }],
+    ['date', { kind: 'form', formFormatId: 'recent-date' }],
   ])('accepts a %s field with the format %j', (fieldType, format) => {
     expect(templateFieldSchema.parse({ ...textField, fieldType, format }).format).toEqual(format);
   });
@@ -45,29 +45,37 @@ describe('templateFieldSchema', () => {
   });
 
   it.each([
-    ['date', { kind: 'hkid' }, 'A date field cannot have the hkid format'],
-    ['number', { kind: 'recentDate' }, 'A number field cannot have the recentDate format'],
-  ])('rejects a %s field with the format %j', (fieldType, format, message) => {
+    ['date', 'hkid', 'A date field cannot have the hkid format'],
+    ['number', 'englishName', 'A number field cannot have the englishName format'],
+  ])('rejects a %s field with the %s common format', (fieldType, name, message) => {
+    const format = { kind: 'common', name };
+
     const result = templateFieldSchema.safeParse({ ...textField, fieldType, format });
 
     expect(issueMessages(result)).toEqual([message]);
   });
 
-  it('checks each format a field may take from the choice it follows', () => {
+  it('rejects a common format that does not exist', () => {
+    const format = { kind: 'common', name: 'postcode' };
+
+    expect(templateFieldSchema.safeParse({ ...textField, format }).success).toBe(false);
+  });
+
+  it('checks each common format a field may take from the choice it follows', () => {
     const format = {
       kind: 'followsChoice',
       choiceFieldId: 'document-type',
       formatsByOption: {
-        'hkid-card': { kind: 'recentDate' },
-        'business-registration': { kind: 'digits', minLength: 9, maxLength: 8 },
+        'hkid-card': { kind: 'common', name: 'hkid' },
+        'business-registration': { kind: 'common', name: 'chineseName' },
       },
     };
 
-    const result = templateFieldSchema.safeParse({ ...textField, format });
+    const result = templateFieldSchema.safeParse({ ...textField, fieldType: 'number', format });
 
     expect(issueMessages(result)).toEqual([
-      'A text field cannot have the recentDate format',
-      'The minimum length is above the maximum',
+      'A number field cannot have the hkid format',
+      'A number field cannot have the chineseName format',
     ]);
   });
 
@@ -79,14 +87,6 @@ describe('templateFieldSchema', () => {
     expect(issueMessages(result)).toEqual([
       'A signature field cannot have a format that follows a choice',
     ]);
-  });
-
-  it('rejects a digits format whose minimum length is above its maximum', () => {
-    const format = { kind: 'digits', minLength: 8, maxLength: 3 };
-
-    const result = templateFieldSchema.safeParse({ ...textField, format });
-
-    expect(issueMessages(result)).toEqual(['The minimum length is above the maximum']);
   });
 
   it.each(['full_name', 'fullName'])('accepts the key %s', (key) => {
@@ -123,7 +123,7 @@ describe('templateUpdateSchema', () => {
     const followingFormat = (choiceFieldId: string) => ({
       kind: 'followsChoice',
       choiceFieldId,
-      formatsByOption: { 'hkid-card': { kind: 'hkid' } },
+      formatsByOption: { 'hkid-card': { kind: 'common', name: 'hkid' } },
     });
 
     it('accepts a field following a choice field of the template', () => {
@@ -150,6 +150,96 @@ describe('templateUpdateSchema', () => {
       ]);
     });
   });
+
+  describe('form formats', () => {
+    const accountNo = { id: 'account-no', name: 'Account number', kind: 'digits', maxLength: 12 };
+    const recentDate = {
+      id: 'recent-date',
+      name: 'Recent date',
+      kind: 'dateWindow',
+      maxAgeMonths: 6,
+      allowsFutureDates: false,
+    };
+    const usingFormat = (formFormatId: string) => ({ kind: 'form', formFormatId });
+
+    it('accepts fields using the template’s own formats, alone or through a choice', () => {
+      const documentType = {
+        ...textField,
+        id: 'document-type',
+        key: 'documentType',
+        fieldType: 'choice',
+        options: [{ id: 'account', label: 'Account', box: textField.box }],
+      };
+      const documentNo = {
+        ...textField,
+        key: 'documentNo',
+        format: {
+          kind: 'followsChoice',
+          choiceFieldId: documentType.id,
+          formatsByOption: { account: usingFormat(accountNo.id) },
+        },
+      };
+      const signedOn = { ...textField, key: 'signedOn', fieldType: 'date', format: usingFormat(recentDate.id) };
+
+      const result = templateUpdateSchema.safeParse({
+        name: 'DDA',
+        formats: [accountNo, recentDate],
+        fields: [documentType, documentNo, signedOn],
+      });
+
+      expect(result.success).toBe(true);
+    });
+
+    it('accepts a template sent without formats, as one from before they existed', () => {
+      expect(templateUpdateSchema.safeParse({ name: 'DDA', fields: [textField] }).success).toBe(true);
+    });
+
+    it('rejects a field using a format the template does not have', () => {
+      const result = templateUpdateSchema.safeParse({
+        name: 'DDA',
+        formats: [],
+        fields: [{ ...textField, format: usingFormat(accountNo.id) }],
+      });
+
+      expect(issueMessages(result)).toEqual([
+        "full_name uses a format that is not one of this template's formats",
+      ]);
+    });
+
+    it('rejects a form format whose kind does not suit the field type', () => {
+      const result = templateUpdateSchema.safeParse({
+        name: 'DDA',
+        formats: [recentDate],
+        fields: [{ ...textField, format: usingFormat(recentDate.id) }],
+      });
+
+      expect(issueMessages(result)).toEqual(['A text field cannot have the dateWindow format']);
+    });
+
+    it.each([
+      ['two formats with one id', [accountNo, accountNo], 'Format ids must be unique'],
+      [
+        'a minimum length above the maximum',
+        [{ ...accountNo, minLength: 13 }],
+        'The minimum length is above the maximum',
+      ],
+    ])('rejects %s', (_case, formats, message) => {
+      const result = templateUpdateSchema.safeParse({ name: 'DDA', formats, fields: [] });
+
+      expect(issueMessages(result)).toEqual([message]);
+    });
+
+    it.each([
+      ['a blank name', { ...accountNo, name: '  ' }],
+      ['a pattern with a space', { id: 'code', name: 'Code', kind: 'pattern', pattern: 'AA 99' }],
+      ['an empty pattern', { id: 'code', name: 'Code', kind: 'pattern', pattern: '' }],
+      ['a date window without a future-dates setting', { ...recentDate, allowsFutureDates: undefined }],
+    ])('rejects a form format with %s', (_case, format) => {
+      const result = templateUpdateSchema.safeParse({ name: 'DDA', formats: [format], fields: [] });
+
+      expect(result.success).toBe(false);
+    });
+  });
 });
 
 describe('templateSchema', () => {
@@ -158,11 +248,25 @@ describe('templateSchema', () => {
       id: 'eba0c85ebab740b1aa24de14207468a6',
       name: 'Saved',
       pages: [{ imageWidth: 1654, imageHeight: 2339 }],
+      formats: [],
       fields: [],
       createdAt: '2026-11-24T10:43:39.319123Z',
       updatedAt: '2026-11-24T10:43:39.319123Z',
     };
 
     expect(templateSchema.parse(saved)).toEqual(saved);
+  });
+
+  it('gives a template saved before form formats none', () => {
+    const saved = {
+      id: 'eba0c85ebab740b1aa24de14207468a6',
+      name: 'Saved',
+      pages: [{ imageWidth: 1654, imageHeight: 2339 }],
+      fields: [],
+      createdAt: '2026-11-24T10:43:39Z',
+      updatedAt: '2026-11-24T10:43:39Z',
+    };
+
+    expect(templateSchema.parse(saved).formats).toEqual([]);
   });
 });

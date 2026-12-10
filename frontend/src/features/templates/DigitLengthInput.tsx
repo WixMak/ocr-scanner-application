@@ -7,7 +7,7 @@ type DigitLengthInputProps = {
   length: number | undefined;
   describedBy: string | undefined;
   isInvalid: boolean;
-  onFocus: () => void;
+  onFocus?: () => void;
   onChange: (length: number | undefined) => void;
 };
 

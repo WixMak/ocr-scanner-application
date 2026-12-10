@@ -1,15 +1,15 @@
 import { useTranslation } from 'react-i18next';
-import type { DigitsFormat } from '../../api/schemas';
+import type { DigitsFormFormat } from '../../api/schemas';
 import { DigitLengthInput } from './DigitLengthInput';
 import { hasDigitLengthsTheWrongWayRound } from './templateValidation';
 
 type DigitLengthsEditorProps = {
   idPrefix: string;
-  format: DigitsFormat;
+  format: DigitsFormFormat;
   /** Lengths the wrong way round are only flagged once someone has tried to save. */
   shouldShowProblems: boolean;
-  onFocus: () => void;
-  onChange: (format: DigitsFormat) => void;
+  onFocus?: () => void;
+  onChange: (format: DigitsFormFormat) => void;
 };
 
 export const DigitLengthsEditor = ({

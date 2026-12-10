@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { PageSize, TemplateField } from '../../api/schemas';
+import type { FormFormat, PageSize, TemplateField } from '../../api/schemas';
 import { pageAt } from '../../utils/pages';
 import { toImageSize } from './boxGeometry';
 import { FieldEditorRow } from './FieldEditorRow';
@@ -10,7 +10,7 @@ import type { FieldEditorActions } from './useFieldEditor';
 type FieldEditorPanelProps = {
   fields: TemplateField[];
   keyProblems: ReadonlyMap<string, FieldKeyProblem>;
-  digitLengthProblemFieldIds: ReadonlySet<string>;
+  formFormats: readonly FormFormat[];
   selectedFieldId: string | null;
   addedFieldId: string | null;
   pages: PageSize[];
@@ -21,7 +21,7 @@ type FieldEditorPanelProps = {
 export const FieldEditorPanel = ({
   fields,
   keyProblems,
-  digitLengthProblemFieldIds,
+  formFormats,
   selectedFieldId,
   addedFieldId,
   pages,
@@ -51,11 +51,8 @@ export const FieldEditorPanel = ({
           <FieldEditorRow
             key={field.id}
             field={field}
-            problems={{
-              key: keyProblems.get(field.id),
-              hasWrongDigitLengths: digitLengthProblemFieldIds.has(field.id),
-            }}
-            choiceFields={choiceFields}
+            problems={{ key: keyProblems.get(field.id) }}
+            formatSources={{ choiceFields, formFormats }}
             isSelected={field.id === selectedFieldId}
             shouldFocusKey={field.id === addedFieldId}
             imageSize={toImageSize(pageAt(pages, field.pageIndex))}

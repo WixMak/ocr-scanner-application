@@ -1,10 +1,15 @@
 import { fireEvent, screen, within } from '@testing-library/react';
+import { z } from 'zod';
+import { formFormatSchema, templateFieldSchema } from '../../api/schemas';
 import {
   DRAFT_ID,
   TEMPLATE_ID,
   draft,
   draftWithChoice,
   makeFile,
+  memberAccountFormat,
+  nameField,
+  phoneField,
   template,
   twoPageDraft,
 } from '../../test/fixtures';
@@ -24,6 +29,11 @@ const mockNewTemplateBackend = () =>
   });
 
 const getFieldRow = (name: string) => screen.getByRole('group', { name });
+
+const templateInputSchema = z.object({
+  formats: z.array(formFormatSchema),
+  fields: z.array(templateFieldSchema),
+});
 
 const uploadBlankForm = async (user: ReturnType<typeof renderWithProviders>['user']) => {
   await user.upload(screen.getByLabelText('Blank form'), BLANK_FORM);
@@ -315,26 +325,82 @@ describe('TemplateEditorPage — editing fields', () => {
     const optionNames = (select: HTMLElement) =>
       within(select).getAllByRole('option').map((option) => option.textContent);
 
-    expect(optionNames(within(nameRow).getByLabelText('Format'))).toEqual(['None', 'HKID number', 'Digits']);
-    expect(optionNames(within(phoneRow).getByLabelText('Format'))).toEqual(['None', 'Digits']);
-    expect(within(phoneRow).queryByLabelText('Minimum digits')).not.toBeInTheDocument();
+    expect(optionNames(within(nameRow).getByLabelText('Format'))).toEqual([
+      'None',
+      'Digits only',
+      'Bank number',
+      'Branch number',
+      'HKID number',
+      'ID or passport number',
+      'eMPF ID',
+      'eMPF employer ID',
+      'eMPF member ID',
+      'Account number',
+      'Email address',
+      'Hong Kong phone number',
+      'Mainland China phone number',
+      'Phone number',
+      'Reference number',
+      'Chinese name',
+      'English name',
+      'AWD ID',
+      'ISCEE number',
+    ]);
+    expect(optionNames(within(phoneRow).getByLabelText('Format'))).toEqual([
+      'None',
+      'Digits only',
+      'Bank number',
+      'Branch number',
+      'eMPF ID',
+      'eMPF employer ID',
+      'eMPF member ID',
+      'Account number',
+      'Hong Kong phone number',
+      'Mainland China phone number',
+      'Phone number',
+      'ISCEE number',
+    ]);
 
     await user.selectOptions(within(nameRow).getByLabelText('Format'), 'HKID number');
     expect(within(nameRow).getByLabelText('Format')).toHaveAccessibleDescription(
       /Must be a valid HKID number, such as A123456\(3\)/,
     );
-    await user.selectOptions(within(phoneRow).getByLabelText('Format'), 'Digits');
-    await user.type(within(phoneRow).getByLabelText('Minimum digits'), '8');
-    await user.type(within(phoneRow).getByLabelText('Maximum digits'), '8');
+    await user.selectOptions(within(phoneRow).getByLabelText('Format'), 'Hong Kong phone number');
     await user.type(screen.getByLabelText('Template name'), 'MPF Enrolment');
     await user.click(screen.getByRole('button', { name: 'Save template' }));
 
     await screen.findByText(/Template saved at/);
     const createCall = calls.find((call) => call.path === '/api/templates');
     expect(parseJsonBody(createCall)).toMatchObject({
+      formats: [],
       fields: [
-        { key: 'full_name', format: { kind: 'hkid' } },
-        { key: 'phone', format: { kind: 'digits', minLength: 8, maxLength: 8 } },
+        { key: 'full_name', format: { kind: 'common', name: 'hkid' } },
+        { key: 'phone', format: { kind: 'common', name: 'hkPhoneNumber' } },
+      ],
+    });
+  });
+
+  it('saves the digits only and bank number common formats, each with its own hint', async () => {
+    const { calls } = mockNewTemplateBackend();
+    const { user } = renderWithProviders(<TemplateEditorPage />);
+    await uploadBlankForm(user);
+    const nameFormat = within(getFieldRow('姓名 Full Name')).getByLabelText('Format');
+    const phoneFormat = within(getFieldRow('电话 Phone')).getByLabelText('Format');
+
+    await user.selectOptions(nameFormat, 'Digits only');
+    await user.selectOptions(phoneFormat, 'Bank number');
+
+    expect(nameFormat).toHaveAccessibleDescription('Digits only, any length. Spaces are removed.');
+    expect(phoneFormat).toHaveAccessibleDescription('Exactly 3 digits. Spaces are removed.');
+    await user.type(screen.getByLabelText('Template name'), 'Direct Debit');
+    await user.click(screen.getByRole('button', { name: 'Save template' }));
+
+    await screen.findByText(/Template saved at/);
+    const createCall = calls.find((call) => call.path === '/api/templates');
+    expect(parseJsonBody(createCall)).toMatchObject({
+      fields: [
+        { key: 'full_name', format: { kind: 'common', name: 'digitsOnly' } },
+        { key: 'phone', format: { kind: 'common', name: 'bankNo' } },
       ],
     });
   });
@@ -345,15 +411,17 @@ describe('TemplateEditorPage — editing fields', () => {
     await uploadBlankForm(user);
     const phoneRow = getFieldRow('电话 Phone');
 
-    await user.selectOptions(within(phoneRow).getByLabelText('Format'), 'Digits');
+    await user.selectOptions(within(phoneRow).getByLabelText('Format'), 'Hong Kong phone number');
     await user.selectOptions(within(phoneRow).getByLabelText('Type'), 'Text');
 
-    expect(within(phoneRow).getByLabelText('Format')).toHaveValue('digits');
+    expect(within(phoneRow).getByLabelText('Format')).toHaveDisplayValue('Hong Kong phone number');
 
     await user.selectOptions(within(phoneRow).getByLabelText('Format'), 'None');
 
     expect(within(phoneRow).getByLabelText('Format')).toHaveValue('none');
-    expect(within(phoneRow).queryByLabelText('Minimum digits')).not.toBeInTheDocument();
+    expect(within(phoneRow).getByLabelText('Format')).toHaveAccessibleDescription(
+      "The value isn't checked.",
+    );
   });
 
   it('drops a format that does not suit a new field type, and offers none for choice fields', async () => {
@@ -363,49 +431,13 @@ describe('TemplateEditorPage — editing fields', () => {
     const nameRow = getFieldRow('姓名 Full Name');
 
     await user.selectOptions(within(nameRow).getByLabelText('Format'), 'HKID number');
-    await user.selectOptions(within(nameRow).getByLabelText('Type'), 'Date');
+    await user.selectOptions(within(nameRow).getByLabelText('Type'), 'Number');
 
     expect(within(nameRow).getByLabelText('Format')).toHaveValue('none');
-    expect(within(nameRow).getByLabelText('Format')).toHaveAccessibleDescription("The value isn't checked.");
-    await user.selectOptions(within(nameRow).getByLabelText('Format'), 'Recent date');
-    expect(within(nameRow).getByLabelText('Format')).toHaveValue('recentDate');
 
     await user.selectOptions(within(nameRow).getByLabelText('Type'), 'Choice');
 
     expect(within(nameRow).queryByLabelText('Format')).not.toBeInTheDocument();
-  });
-
-  it('blocks saving while the minimum number of digits is above the maximum', async () => {
-    const { calls } = mockNewTemplateBackend();
-    const { user } = renderWithProviders(<TemplateEditorPage />);
-    await uploadBlankForm(user);
-    const phoneRow = getFieldRow('电话 Phone');
-    await user.selectOptions(within(phoneRow).getByLabelText('Format'), 'Digits');
-    const minimumInput = within(phoneRow).getByLabelText('Minimum digits');
-    const maximumInput = within(phoneRow).getByLabelText('Maximum digits');
-    await user.type(minimumInput, '9');
-    await user.type(maximumInput, '8');
-    await user.type(screen.getByLabelText('Template name'), 'MPF Enrolment');
-
-    await user.click(screen.getByRole('button', { name: 'Save template' }));
-
-    expect(
-      screen.getByRole('link', { name: '电话 Phone: the minimum number of digits is more than the maximum.' }),
-    ).toHaveAttribute('href', '#field-field-phone-format');
-    expect(minimumInput).toBeInvalid();
-    expect(minimumInput).toHaveAccessibleDescription(
-      "The minimum number of digits can't be more than the maximum.",
-    );
-    expect(calls.some((call) => call.path === '/api/templates')).toBe(false);
-
-    await user.clear(maximumInput);
-    await user.click(screen.getByRole('button', { name: 'Save template' }));
-
-    await screen.findByText(/Template saved at/);
-    const createCall = calls.find((call) => call.path === '/api/templates');
-    expect(parseJsonBody(createCall)).toMatchObject({
-      fields: [{ key: 'full_name' }, { key: 'phone', format: { kind: 'digits', minLength: 9 } }],
-    });
   });
 
   describe('a format that follows a choice', () => {
@@ -432,21 +464,11 @@ describe('TemplateEditorPage — editing fields', () => {
         within(nameRow).getByLabelText('Format when “Personal 個人” is ticked'),
         'HKID number',
       );
-      const jointFormat = within(nameRow).getByLabelText('Format when “Joint 聯名” is ticked');
-      await user.selectOptions(jointFormat, 'Digits');
-      await user.type(within(nameRow).getByLabelText('Minimum digits'), '9');
-      await user.type(within(nameRow).getByLabelText('Maximum digits'), '8');
+      await user.selectOptions(
+        within(nameRow).getByLabelText('Format when “Joint 聯名” is ticked'),
+        'ID or passport number',
+      );
       await user.type(screen.getByLabelText('Template name'), 'Direct debit');
-      await user.click(screen.getByRole('button', { name: 'Save template' }));
-
-      expect(
-        screen.getByRole('link', {
-          name: '姓名 Full Name: the minimum number of digits is more than the maximum.',
-        }),
-      ).toHaveAttribute('href', '#field-field-name-format');
-      expect(within(nameRow).getByLabelText('Minimum digits')).toBeInvalid();
-
-      await user.clear(within(nameRow).getByLabelText('Maximum digits'));
       await user.click(screen.getByRole('button', { name: 'Save template' }));
 
       await screen.findByText(/Template saved at/);
@@ -459,8 +481,8 @@ describe('TemplateEditorPage — editing fields', () => {
               kind: 'followsChoice',
               choiceFieldId: 'field-account-type',
               formatsByOption: {
-                'option-personal': { kind: 'hkid' },
-                'option-joint': { kind: 'digits', minLength: 9 },
+                'option-personal': { kind: 'common', name: 'hkid' },
+                'option-joint': { kind: 'common', name: 'idNumber' },
               },
             },
           },
@@ -476,7 +498,7 @@ describe('TemplateEditorPage — editing fields', () => {
         within(nameRow).getByLabelText('Format when “Personal 個人” is ticked');
       const jointFormat = () => within(nameRow).getByLabelText('Format when “Joint 聯名” is ticked');
       await user.selectOptions(personalFormat(), 'HKID number');
-      await user.selectOptions(jointFormat(), 'Digits');
+      await user.selectOptions(jointFormat(), 'ID or passport number');
 
       await user.selectOptions(jointFormat(), 'None');
       await user.selectOptions(within(nameRow).getByLabelText('Type'), 'Number');
@@ -537,6 +559,169 @@ describe('TemplateEditorPage — editing fields', () => {
 
     expect(screen.getByRole('heading', { name: '0 fields' })).toHaveFocus();
     expect(screen.getByText(/No fields yet/)).toBeInTheDocument();
+  });
+});
+
+describe('TemplateEditorPage — form formats', () => {
+  const formatsSection = () => screen.getByRole('region', { name: "This form's formats" });
+
+  const addFormat = async (
+    user: ReturnType<typeof renderWithProviders>['user'],
+    { name, rule }: { name: string; rule: string },
+  ) => {
+    await user.click(screen.getByRole('button', { name: 'Add format' }));
+    await user.type(within(formatsSection()).getByLabelText('Name'), name);
+    await user.selectOptions(within(getFieldRow(name)).getByLabelText('Rule'), rule);
+    return getFieldRow(name);
+  };
+
+  it('starts with no formats of its own and the common ones to pick', async () => {
+    mockNewTemplateBackend();
+    const { user } = renderWithProviders(<TemplateEditorPage />);
+    await uploadBlankForm(user);
+
+    expect(within(formatsSection()).getByText(/No formats for this form yet/)).toBeInTheDocument();
+  });
+
+  it('adds a named rule, offers it to the fields it suits and saves both', async () => {
+    const { calls } = mockNewTemplateBackend();
+    const { user } = renderWithProviders(<TemplateEditorPage />);
+    await uploadBlankForm(user);
+
+    await user.click(screen.getByRole('button', { name: 'Add format' }));
+    expect(within(formatsSection()).getByLabelText('Name')).toHaveFocus();
+    await user.type(within(formatsSection()).getByLabelText('Name'), 'Member account number');
+    const formatRow = getFieldRow('Member account number');
+    await user.selectOptions(within(formatRow).getByLabelText('Rule'), 'Digits');
+    await user.type(within(formatRow).getByLabelText('Minimum digits'), '8');
+    await user.type(within(formatRow).getByLabelText('Maximum digits'), '8');
+    const phoneFormat = within(getFieldRow('电话 Phone')).getByLabelText('Format');
+    await user.selectOptions(phoneFormat, 'Member account number');
+
+    expect(phoneFormat).toHaveAccessibleDescription(
+      'Must be digits only, within the lengths set in “Member account number”. Spaces are removed.',
+    );
+    await user.type(screen.getByLabelText('Template name'), 'MPF Enrolment');
+    await user.click(screen.getByRole('button', { name: 'Save template' }));
+
+    await screen.findByText(/Template saved at/);
+    const body = parseJsonBody(calls.find((call) => call.path === '/api/templates'));
+    expect(body).toMatchObject({
+      formats: [{ name: 'Member account number', kind: 'digits', minLength: 8, maxLength: 8 }],
+      fields: [{ key: 'full_name' }, { key: 'phone', format: { kind: 'form' } }],
+    });
+    const { formats, fields } = templateInputSchema.parse(body);
+    expect(fields[1]?.format).toEqual({ kind: 'form', formFormatId: formats[0]?.id });
+  });
+
+  it('describes a pattern rule to the field that uses it', async () => {
+    mockNewTemplateBackend();
+    const { user } = renderWithProviders(<TemplateEditorPage />);
+    await uploadBlankForm(user);
+    const formatRow = await addFormat(user, { name: 'Agent code', rule: 'Pattern' });
+
+    await user.type(within(formatRow).getByLabelText('Pattern'), 'AA9999');
+    const nameFormat = within(getFieldRow('姓名 Full Name')).getByLabelText('Format');
+    await user.selectOptions(nameFormat, 'Agent code');
+
+    expect(nameFormat).toHaveAccessibleDescription(
+      'Must match the pattern AA9999, where 9 is a digit and A is a letter. Spaces are removed.',
+    );
+  });
+
+  it('offers a date window to date fields only, and saves its settings', async () => {
+    const { calls } = mockNewTemplateBackend();
+    const { user } = renderWithProviders(<TemplateEditorPage />);
+    await uploadBlankForm(user);
+    const formatRow = await addFormat(user, { name: 'Signed recently', rule: 'Date window' });
+    await user.type(within(formatRow).getByLabelText('Oldest date allowed (months ago)'), '6');
+    await user.click(within(formatRow).getByLabelText('Allow dates in the future'));
+    const nameRow = getFieldRow('姓名 Full Name');
+
+    expect(within(nameRow).queryByRole('option', { name: 'Signed recently' })).not.toBeInTheDocument();
+    await user.selectOptions(within(nameRow).getByLabelText('Type'), 'Date');
+    await user.selectOptions(within(nameRow).getByLabelText('Format'), 'Signed recently');
+
+    expect(within(nameRow).getByLabelText('Format')).toHaveAccessibleDescription(
+      'Must be a real DD/MM/YYYY date within the dates allowed in “Signed recently”.',
+    );
+    await user.type(screen.getByLabelText('Template name'), 'MPF Enrolment');
+    await user.click(screen.getByRole('button', { name: 'Save template' }));
+
+    await screen.findByText(/Template saved at/);
+    expect(parseJsonBody(calls.find((call) => call.path === '/api/templates'))).toMatchObject({
+      formats: [{ kind: 'dateWindow', maxAgeMonths: 6, allowsFutureDates: true }],
+      fields: [{ key: 'full_name', fieldType: 'date', format: { kind: 'form' } }, { key: 'phone' }],
+    });
+  });
+
+  it('clears a field’s format when the rule it used is removed, and returns focus', async () => {
+    mockNewTemplateBackend();
+    const { user } = renderWithProviders(<TemplateEditorPage />);
+    await uploadBlankForm(user);
+    await addFormat(user, { name: 'Account', rule: 'Digits' });
+    const phoneFormat = within(getFieldRow('电话 Phone')).getByLabelText('Format');
+    await user.selectOptions(phoneFormat, 'Account');
+
+    await user.click(screen.getByRole('button', { name: 'Remove format Account' }));
+
+    expect(phoneFormat).toHaveValue('none');
+    expect(screen.getByRole('heading', { name: "This form's formats" })).toHaveFocus();
+  });
+
+  it('clears a field’s format when its rule changes to a kind the field does not suit', async () => {
+    mockNewTemplateBackend();
+    const { user } = renderWithProviders(<TemplateEditorPage />);
+    await uploadBlankForm(user);
+    const formatRow = await addFormat(user, { name: 'Account', rule: 'Digits' });
+    const phoneFormat = within(getFieldRow('电话 Phone')).getByLabelText('Format');
+    await user.selectOptions(phoneFormat, 'Account');
+
+    await user.selectOptions(within(formatRow).getByLabelText('Rule'), 'Date window');
+
+    expect(phoneFormat).toHaveValue('none');
+  });
+
+  it('blocks saving until each rule has a name and a valid pattern or lengths', async () => {
+    const { calls } = mockNewTemplateBackend();
+    const { user } = renderWithProviders(<TemplateEditorPage />);
+    await uploadBlankForm(user);
+    await user.click(screen.getByRole('button', { name: 'Add format' }));
+    await user.type(screen.getByLabelText('Template name'), 'MPF Enrolment');
+
+    await user.click(screen.getByRole('button', { name: 'Save template' }));
+
+    const nameInput = within(formatsSection()).getByLabelText('Name');
+    expect(nameInput).toBeInvalid();
+    expect(nameInput).toHaveAccessibleDescription(/Enter a name for this format\./);
+    expect(within(formatsSection()).getByLabelText('Pattern')).toHaveAccessibleDescription(
+      /Enter a pattern\./,
+    );
+    await user.click(screen.getByRole('link', { name: 'Unnamed format: enter a name.' }));
+    expect(nameInput).toHaveFocus();
+    expect(screen.getByRole('link', { name: 'Unnamed format: enter a pattern.' })).toBeInTheDocument();
+
+    await user.type(nameInput, 'Code');
+    await user.type(within(formatsSection()).getByLabelText('Pattern'), 'AA 99');
+    await user.click(screen.getByRole('button', { name: 'Save template' }));
+    expect(
+      screen.getByRole('link', { name: 'Code: leave spaces out of the pattern.' }),
+    ).toBeInTheDocument();
+
+    await user.selectOptions(within(formatsSection()).getByLabelText('Rule'), 'Digits');
+    await user.type(within(formatsSection()).getByLabelText('Minimum digits'), '9');
+    await user.type(within(formatsSection()).getByLabelText('Maximum digits'), '8');
+    await user.click(screen.getByRole('button', { name: 'Save template' }));
+    expect(
+      screen.getByRole('link', { name: 'Code: the minimum number of digits is more than the maximum.' }),
+    ).toBeInTheDocument();
+    expect(within(formatsSection()).getByLabelText('Minimum digits')).toBeInvalid();
+    expect(calls.some((call) => call.path === '/api/templates')).toBe(false);
+
+    await user.clear(within(formatsSection()).getByLabelText('Maximum digits'));
+    await user.click(screen.getByRole('button', { name: 'Save template' }));
+
+    await screen.findByText(/Template saved at/);
   });
 });
 
@@ -636,6 +821,23 @@ describe('TemplateEditorPage — existing template', () => {
 
     await screen.findByText(/Template saved at/);
     expect(parseJsonBody(calls.find((call) => call.method === 'PUT'))).toMatchObject({ name: 'Renamed' });
+  });
+
+  it('loads the template’s own formats and the fields that use them', async () => {
+    const savedTemplate = {
+      ...template,
+      formats: [memberAccountFormat],
+      fields: [nameField, { ...phoneField, format: { kind: 'form', formFormatId: memberAccountFormat.id } }],
+    };
+    mockFetch({ [`GET ${TEMPLATE_PATH}`]: respondWith(savedTemplate) });
+
+    renderWithProviders(<TemplateEditorPage templateId={TEMPLATE_ID} />);
+
+    const formatRow = await screen.findByRole('group', { name: 'Member account number' });
+    expect(within(formatRow).getByLabelText('Minimum digits')).toHaveValue(8);
+    expect(within(getFieldRow('电话 Phone')).getByLabelText('Format')).toHaveDisplayValue(
+      'Member account number',
+    );
   });
 
   it('shows an error when the template does not exist', async () => {

@@ -63,17 +63,62 @@
     "format": "Format",
     "formats": {
       "none": "None",
+      "followsChoice": "Follows “{{choice}}”",
+      "repeatedChoiceName": "{{name}} ({{number}})"
+    },
+    "formatGroups": {
+      "common": "Common formats",
+      "form": "This form's formats",
+      "followsChoice": "Follows a choice"
+    },
+    "commonFormats": {
+      "digitsOnly": "Digits only",
+      "bankNo": "Bank number",
+      "branchNo": "Branch number",
       "hkid": "HKID number",
-      "digits": "Digits",
-      "recentDate": "Recent date",
-      "followsChoice": "Follows “{{choice}}”"
+      "idNumber": "ID or passport number",
+      "empfId": "eMPF ID",
+      "empfIdEmployer": "eMPF employer ID",
+      "empfIdMember": "eMPF member ID",
+      "accountNumber": "Account number",
+      "email": "Email address",
+      "hkPhoneNumber": "Hong Kong phone number",
+      "cnPhoneNumber": "Mainland China phone number",
+      "phoneNumber": "Phone number",
+      "referenceNumber": "Reference number",
+      "chineseName": "Chinese name",
+      "englishName": "English name",
+      "awdId": "AWD ID",
+      "isceeNo": "ISCEE number"
     },
     "formatHints": {
       "none": "The value isn't checked.",
-      "hkid": "Must be a valid HKID number, such as A123456(3). Spaces are removed and letters capitalised.",
-      "digits": "Must be digits only, with spaces removed. Leave a length empty for no limit.",
-      "recentDate": "Must be a real DD/MM/YYYY date, not in the future and at most 6 months old.",
-      "followsChoice": "Set a format for each option below. The value isn't checked when the option ticked has no format, or when no option or several are ticked."
+      "followsChoice": "Set a format for each option below. The value isn't checked when the option ticked has no format, or when no option or several are ticked.",
+      "common": {
+        "digitsOnly": "Digits only, any length. Spaces are removed.",
+        "bankNo": "Exactly 3 digits. Spaces are removed.",
+        "branchNo": "Exactly 3 digits. Spaces are removed.",
+        "hkid": "Must be a valid HKID number, such as A123456(3). Spaces are removed and letters capitalised.",
+        "idNumber": "Letters and digits only, such as a passport number. Spaces are removed.",
+        "empfId": "11 digits starting with 2 or 8. Spaces are removed.",
+        "empfIdEmployer": "11 digits starting with 8. Spaces are removed.",
+        "empfIdMember": "11 digits starting with 2. Spaces are removed.",
+        "accountNumber": "Exactly 8 digits. Spaces are removed.",
+        "email": "Must look like name@example.com. Spaces are removed.",
+        "hkPhoneNumber": "8 digits, not starting with 0 or 1. Spaces are removed.",
+        "cnPhoneNumber": "11 digits starting with 0, 1 or 9. Spaces are removed.",
+        "phoneNumber": "1 to 30 digits. Spaces are removed.",
+        "referenceNumber": "2 capital letters, D or P, then 16 digits, such as MPD1234567890123456. Spaces are removed.",
+        "chineseName": "Chinese characters only. Spaces are removed.",
+        "englishName": "Letters, spaces and . - ' ` only.",
+        "awdId": "Written like 2026-12-10-09.30.15.123456T01. Spaces are removed.",
+        "isceeNo": "Exactly 13 digits. Spaces are removed."
+      },
+      "form": {
+        "pattern": "Must match the pattern {{pattern}}, where 9 is a digit and A is a letter. Spaces are removed.",
+        "digits": "Must be digits only, within the lengths set in “{{name}}”. Spaces are removed.",
+        "dateWindow": "Must be a real DD/MM/YYYY date within the dates allowed in “{{name}}”."
+      }
     },
     "minDigits": "Minimum digits",
     "maxDigits": "Maximum digits",
@@ -93,6 +138,27 @@
     "addOption": "Add option",
     "removeOption": "Remove option {{name}}"
   },
+  "formFormats": {
+    "heading": "This form's formats",
+    "intro": "Rules for this form only. Name a rule here, then pick it as the format of any field it suits.",
+    "empty": "No formats for this form yet. The common formats are always there to pick.",
+    "add": "Add format",
+    "unnamed": "New format",
+    "name": "Name",
+    "nameHint": "Shown in each field's format list, such as Member account number.",
+    "kind": "Rule",
+    "kinds": {
+      "pattern": "Pattern",
+      "digits": "Digits",
+      "dateWindow": "Date window"
+    },
+    "pattern": "Pattern",
+    "patternHint": "9 is a digit, A is a letter and any other character must be written as it is, such as AA999999 or 999-999.",
+    "maxAgeMonths": "Oldest date allowed (months ago)",
+    "maxAgeMonthsHint": "Leave empty for no limit.",
+    "allowsFutureDates": "Allow dates in the future",
+    "remove": "Remove format {{name}}"
+  },
   "validation": {
     "summaryHeading": "Fix these problems before saving",
     "nameRequired": "Enter a template name.",
@@ -106,8 +172,19 @@
       "invalid": "{{name}}: the JSON key has characters that aren't allowed.",
       "duplicate": "{{name}}: the JSON key is used by another field."
     },
-    "summaryDigitLengths": "{{name}}: the minimum number of digits is more than the maximum.",
+    "formFormat": {
+      "nameRequired": "Enter a name for this format.",
+      "patternRequired": "Enter a pattern.",
+      "patternHasSpaces": "Leave spaces out of the pattern."
+    },
+    "summaryFormFormat": {
+      "nameRequired": "{{name}}: enter a name.",
+      "patternRequired": "{{name}}: enter a pattern.",
+      "patternHasSpaces": "{{name}}: leave spaces out of the pattern.",
+      "digitLengths": "{{name}}: the minimum number of digits is more than the maximum."
+    },
     "unnamedField": "Unnamed field",
+    "unnamedFormat": "Unnamed format",
     "digitLengths": "The minimum number of digits can't be more than the maximum."
   }
 }

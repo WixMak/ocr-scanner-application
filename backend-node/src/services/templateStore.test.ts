@@ -1,4 +1,5 @@
 import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { DraftNotFoundError, FieldOutsideImageError, TemplateNotFoundError } from '../errors.js';
 import { createRaster } from '../imaging/raster.js';
 import type { BoundingBox, TemplateField } from '../schemas.js';
@@ -145,6 +146,48 @@ describe('TemplateStore.update', () => {
     expect((await store.get(template.id)).fields.map((field) => field.key)).toEqual(['phone']);
     expect(updated.updatedAt >= template.updatedAt).toBe(true);
     expect(updated.createdAt).toBe(template.createdAt);
+  });
+
+  it('saves the template’s own formats, and none when they are left out', async () => {
+    const accountNo = { id: 'account-no', name: 'Account number', kind: 'digits' } as const;
+    const template = await store.create({
+      name: 'Old',
+      draftId: await saveDraft(),
+      formats: [accountNo],
+      fields: [{ ...makeField(), format: { kind: 'form', formFormatId: accountNo.id } }],
+    });
+    expect((await store.get(template.id)).formats).toEqual([accountNo]);
+
+    await store.update(template.id, { name: 'New', fields: [makeField()] });
+
+    expect((await store.get(template.id)).formats).toEqual([]);
+  });
+
+  it('reads a template saved with the old field formats in the new shape', async () => {
+    const template = await store.create({
+      name: 'Old',
+      draftId: await saveDraft(),
+      fields: [makeField()],
+    });
+    const oldTemplate = {
+      id: template.id,
+      name: template.name,
+      pages: template.pages,
+      fields: [{ ...makeField(), format: { kind: 'digits', minLength: 8 } }],
+      createdAt: template.createdAt,
+      updatedAt: template.updatedAt,
+    };
+    writeFileSync(
+      join(dataDir.dataDir, 'templates', `${template.id}.json`),
+      JSON.stringify(oldTemplate),
+    );
+
+    const read = await store.get(template.id);
+
+    expect(read.formats).toEqual([
+      { id: 'legacy-digits-8-any', name: 'Digits 8-any', kind: 'digits', minLength: 8 },
+    ]);
+    expect(read.fields[0]?.format).toEqual({ kind: 'form', formFormatId: 'legacy-digits-8-any' });
   });
 
   it('rejects a field moved to a missing page', async () => {

@@ -1,5 +1,5 @@
 import type { Raster } from '../imaging/raster.js';
-import type { BoundingBox, FieldStatus, FieldType, FixedFieldFormat } from '../schemas.js';
+import type { BoundingBox, FieldStatus, FieldType, FormatRule } from '../schemas.js';
 import type { AllowedCharacters } from './allowedCharacters.js';
 
 export type TextLine = {
@@ -40,7 +40,7 @@ export type ReadFieldOptions = {
   /** The field with only its printed text erased: underlines, box borders and comb cells left in. */
   linesKeptCrop?: Raster;
   /** The format in force for this form, once any choice it follows is known. */
-  format?: FixedFieldFormat;
+  format?: FormatRule;
   /** The blank form prints walls between character cells across the field. */
   isCombField?: boolean;
 };

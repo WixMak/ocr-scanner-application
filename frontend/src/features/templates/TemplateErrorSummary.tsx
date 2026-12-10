@@ -1,9 +1,9 @@
 import type { MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import type { TemplateField } from '../../api/schemas';
+import type { FormFormat, TemplateField } from '../../api/schemas';
 import { fieldKeyInputId } from './FieldEditorRow';
-import { fieldFormatInputId } from './FieldFormatEditor';
+import { formFormatProblemInputId } from './FormFormatRow';
 import type { TemplateValidation } from './templateValidation';
 
 const focusOnMount = (summary: HTMLDivElement | null) => summary?.focus();
@@ -11,6 +11,7 @@ const focusOnMount = (summary: HTMLDivElement | null) => summary?.focus();
 type TemplateErrorSummaryProps = {
   validation: TemplateValidation;
   fields: TemplateField[];
+  formFormats: FormFormat[];
   nameInputId: string;
   onShowField: (fieldId: string) => void;
 };
@@ -18,6 +19,7 @@ type TemplateErrorSummaryProps = {
 export const TemplateErrorSummary = ({
   validation,
   fields,
+  formFormats,
   nameInputId,
   onShowField,
 }: TemplateErrorSummaryProps) => {
@@ -34,11 +36,21 @@ export const TemplateErrorSummary = ({
     const problem = validation.keyProblems.get(field.id);
     return problem ? [{ field, problem }] : [];
   });
-  const fieldsWithDigitLengthProblems = fields.filter((field) =>
-    validation.digitLengthProblemFieldIds.has(field.id),
+  const formFormatProblems = formFormats.flatMap((formFormat) =>
+    (validation.formFormatProblems.get(formFormat.id) ?? []).map((problem) => ({
+      formFormat,
+      problem,
+      inputId: formFormatProblemInputId(formFormat.id, problem),
+    })),
   );
   const describeField = (field: TemplateField): string =>
     field.label || field.key || t('validation.unnamedField');
+
+  // The formats are always on screen, so their inputs only need focus.
+  const focusFormatInput = (event: MouseEvent<HTMLAnchorElement>, inputId: string) => {
+    event.preventDefault();
+    document.getElementById(inputId)?.focus();
+  };
 
   return (
     <div
@@ -67,13 +79,12 @@ export const TemplateErrorSummary = ({
             </a>
           </li>
         ))}
-        {fieldsWithDigitLengthProblems.map((field) => (
-          <li key={`${field.id}-digit-lengths`}>
-            <a
-              href={`#${fieldFormatInputId(field.id)}`}
-              onClick={(event) => showFieldInput(event, field.id, fieldFormatInputId(field.id))}
-            >
-              {t('validation.summaryDigitLengths', { name: describeField(field) })}
+        {formFormatProblems.map(({ formFormat, problem, inputId }) => (
+          <li key={`${formFormat.id}-${problem}`}>
+            <a href={`#${inputId}`} onClick={(event) => focusFormatInput(event, inputId)}>
+              {t(`validation.summaryFormFormat.${problem}`, {
+                name: formFormat.name || t('validation.unnamedFormat'),
+              })}
             </a>
           </li>
         ))}

@@ -1,10 +1,14 @@
 import dayjs from 'dayjs';
+import { commonFormat, dateWindowFormat, digitsFormat, patternFormat } from '../test/formats.js';
 import { checkFieldFormat } from './fieldFormats.js';
 
 const TODAY = dayjs('2026-12-02');
-const hkidField = { fieldType: 'text', format: { kind: 'hkid' } } as const;
-const digitsField = { fieldType: 'text', format: { kind: 'digits' } } as const;
-const recentDateField = { fieldType: 'date', format: { kind: 'recentDate' } } as const;
+const hkidField = { fieldType: 'text', format: commonFormat('hkid') } as const;
+const digitsField = { fieldType: 'text', format: digitsFormat() } as const;
+const recentDateField = {
+  fieldType: 'date',
+  format: dateWindowFormat({ maxAgeMonths: 6, allowsFutureDates: false }),
+} as const;
 const dateField = { fieldType: 'date' } as const;
 
 describe('checkFieldFormat', () => {
@@ -43,6 +47,45 @@ describe('checkFieldFormat', () => {
     });
   });
 
+  it('checks a value against the common format it has', () => {
+    const phoneField = { fieldType: 'number', format: commonFormat('hkPhoneNumber') } as const;
+
+    expect(checkFieldFormat('9123 4567', phoneField, TODAY)).toEqual({ value: '91234567' });
+    expect(checkFieldFormat('1123 4567', phoneField, TODAY)).toEqual({
+      value: '11234567',
+      problem: 'invalidHkPhoneNumber',
+    });
+  });
+
+  describe('patterns', () => {
+    const codeField = { fieldType: 'text', format: patternFormat('AA999-9') } as const;
+
+    it.each([
+      ['a value that matches, spaces removed', 'AB 123-4', 'AB123-4'],
+      ['letters in either case', 'ab123-4', 'ab123-4'],
+    ])('accepts %s', (_case, read, tidied) => {
+      expect(checkFieldFormat(read, codeField, TODAY)).toEqual({ value: tidied });
+    });
+
+    it.each([
+      ['a digit where a letter goes', 'A1123-4'],
+      ['a missing written character', 'AB1234'],
+      ['too many characters', 'AB123-45'],
+    ])('flags %s', (_case, read) => {
+      expect(checkFieldFormat(read, codeField, TODAY)).toEqual({
+        value: read,
+        problem: 'patternMismatch',
+      });
+    });
+
+    it('matches characters with a meaning in regular expressions as written', () => {
+      const dottedField = { fieldType: 'text', format: patternFormat('9.9') } as const;
+
+      expect(checkFieldFormat('1.2', dottedField, TODAY).problem).toBeUndefined();
+      expect(checkFieldFormat('132', dottedField, TODAY).problem).toBe('patternMismatch');
+    });
+  });
+
   describe('digits', () => {
     it('removes spaces from digits', () => {
       expect(checkFieldFormat('9123 4567', digitsField, TODAY)).toEqual({ value: '91234567' });
@@ -55,7 +98,7 @@ describe('checkFieldFormat', () => {
     it('checks the number of digits against the lengths given', () => {
       const bankNoField = {
         fieldType: 'number',
-        format: { kind: 'digits', minLength: 3, maxLength: 3 },
+        format: digitsFormat({ minLength: 3, maxLength: 3 }),
       } as const;
 
       expect(checkFieldFormat('024', bankNoField, TODAY)).toEqual({ value: '024' });
@@ -129,7 +172,7 @@ describe('checkFieldFormat', () => {
       },
     );
 
-    it('accepts any real date in a date field without the recent date format', () => {
+    it('accepts any real date in a date field without a date window', () => {
       expect(checkFieldFormat('19/11/2020', dateField, TODAY)).toEqual({ value: '19/11/2020' });
     });
 
@@ -146,6 +189,26 @@ describe('checkFieldFormat', () => {
       ['years ago, as when 2026 is misread as 2020', '19/11/2020', 'oldDate'],
     ])('flags a recent date %s', (_when, read, problem) => {
       expect(checkFieldFormat(read, recentDateField, TODAY)).toEqual({ value: read, problem });
+    });
+
+    it('uses the number of months back the form’s date window sets', () => {
+      const lastYearField = {
+        fieldType: 'date',
+        format: dateWindowFormat({ maxAgeMonths: 12, allowsFutureDates: false }),
+      } as const;
+
+      expect(checkFieldFormat('01/06/2026', lastYearField, TODAY)).toEqual({ value: '01/06/2026' });
+      expect(checkFieldFormat('01/12/2025', lastYearField, TODAY).problem).toBe('oldDate');
+    });
+
+    it('accepts a future date, and any past date, when the window allows them', () => {
+      const anyDateField = {
+        fieldType: 'date',
+        format: dateWindowFormat({ allowsFutureDates: true }),
+      } as const;
+
+      expect(checkFieldFormat('03/12/2030', anyDateField, TODAY)).toEqual({ value: '03/12/2030' });
+      expect(checkFieldFormat('19/11/1990', anyDateField, TODAY)).toEqual({ value: '19/11/1990' });
     });
   });
 });

@@ -1,10 +1,11 @@
 import dayjs, { type Dayjs } from 'dayjs';
 import customParseFormat from 'dayjs/plugin/customParseFormat.js';
-import type { FieldType, FixedFieldFormat, FormatProblem } from '../schemas.js';
+import type { FieldType, FormatProblem, FormatRule, FormFormat } from '../schemas.js';
+import { matchesPatternMask } from '../utils/patternMask.js';
+import { checkCommonFormat } from './commonFormats.js';
 
 dayjs.extend(customParseFormat);
 
-const RECENT_DATE_MAX_AGE_MONTHS = 6;
 const WHITESPACE = /\s+/g;
 const DIGITS_ONLY = /^\d+$/;
 const DATE_SEPARATORS = /[.-]/g;
@@ -15,20 +16,6 @@ const SEPARATOR_READ_AS_DIGIT = '1';
 /** Day, month and year as written on Hong Kong forms, with or without leading zeros. */
 const FORM_DATE_FORMATS = ['D/M/YYYY', 'DD/M/YYYY', 'D/MM/YYYY', 'DD/MM/YYYY'];
 
-/** One or two letters, six digits and a check digit, with or without brackets: A123456(3). */
-const HKID_PATTERN = /^[A-Z]{1,2}\d{6}\(?[0-9A]\)?$/;
-const HKID_BRACKETS = /[()]/g;
-const HKID_DIGIT_COUNT = 6;
-const HKID_LETTER_COUNT = 2;
-// A one-letter HKID is checked as if it began with a space, which counts as 36.
-const HKID_MISSING_LETTER = ' ';
-const HKID_MISSING_LETTER_VALUE = 36;
-const HKID_FIRST_LETTER_VALUE = 10;
-const HKID_FIRST_WEIGHT = 9;
-const HKID_CHECK_MODULUS = 11;
-const HKID_CHECK_VALUE_WRITTEN_AS_A = 10;
-const HKID_CHECK_A = 'A';
-
 export type FormatCheck = {
   /** The value tidied for its format, such as a digits value without spaces. */
   value: string;
@@ -36,7 +23,9 @@ export type FormatCheck = {
 };
 
 /** The format in force for this form, once any choice it follows is known. */
-type CheckedField = { fieldType: FieldType; format?: FixedFieldFormat };
+type CheckedField = { fieldType: FieldType; format?: FormatRule };
+
+type DateWindow = Extract<FormFormat, { kind: 'dateWindow' }>;
 
 /**
  * Tidies a value read from the form and says whether it fits the field's format. Every date
@@ -50,50 +39,28 @@ export const checkFieldFormat = (
   if (value === '') {
     return { value };
   }
-  if (format?.kind === 'hkid') {
-    return checkHkid(value);
+  if (format?.kind === 'common') {
+    return checkCommonFormat(value, format.name);
+  }
+  if (format?.kind === 'pattern') {
+    return checkPattern(value, format.pattern);
   }
   if (format?.kind === 'digits') {
     return checkDigits(value, format);
   }
   if (fieldType === 'date') {
-    return checkDate(value, { isRecentDate: format?.kind === 'recentDate', today });
+    const dateWindow = format?.kind === 'dateWindow' ? format : undefined;
+    return checkDate(value, { dateWindow, today });
   }
   return { value };
 };
 
-const checkHkid = (value: string): FormatCheck => {
-  const compact = value.replace(WHITESPACE, '').toUpperCase();
-  if (!HKID_PATTERN.test(compact)) {
-    return { value, problem: 'invalidHkid' };
-  }
-  const characters = compact.replace(HKID_BRACKETS, '');
-  const checkDigit = characters.slice(-1);
-  const digits = characters.slice(-1 - HKID_DIGIT_COUNT, -1);
-  const letters = characters.slice(0, -1 - HKID_DIGIT_COUNT);
-  if (calculateHkidCheckDigit(letters, digits) !== checkDigit) {
-    return { value, problem: 'invalidHkid' };
-  }
-  return { value: `${letters}${digits}(${checkDigit})` };
+const checkPattern = (value: string, mask: string): FormatCheck => {
+  const compact = value.replace(WHITESPACE, '');
+  return matchesPatternMask(compact, mask)
+    ? { value: compact }
+    : { value: compact, problem: 'patternMismatch' };
 };
-
-const calculateHkidCheckDigit = (letters: string, digits: string): string => {
-  const letterValues = [...letters.padStart(HKID_LETTER_COUNT, HKID_MISSING_LETTER)].map(
-    toHkidLetterValue,
-  );
-  const characterValues = [...letterValues, ...[...digits].map(Number)];
-  let weightedSum = 0;
-  characterValues.forEach((characterValue, position) => {
-    weightedSum += characterValue * (HKID_FIRST_WEIGHT - position);
-  });
-  const checkValue = (HKID_CHECK_MODULUS - (weightedSum % HKID_CHECK_MODULUS)) % HKID_CHECK_MODULUS;
-  return checkValue === HKID_CHECK_VALUE_WRITTEN_AS_A ? HKID_CHECK_A : String(checkValue);
-};
-
-const toHkidLetterValue = (letter: string): number =>
-  letter === HKID_MISSING_LETTER
-    ? HKID_MISSING_LETTER_VALUE
-    : letter.charCodeAt(0) - 'A'.charCodeAt(0) + HKID_FIRST_LETTER_VALUE;
 
 const checkDigits = (
   value: string,
@@ -112,13 +79,14 @@ const checkDigits = (
   return { value: digits };
 };
 
-type DateRules = { isRecentDate: boolean; today: Dayjs };
+/** Without a window, any real date fits. */
+type DateRules = { dateWindow: DateWindow | undefined; today: Dayjs };
 
 const checkDate = (value: string, dateRules: DateRules): FormatCheck => {
   const compact = value.replace(WHITESPACE, '');
   const date = parseFormDate(compact);
   if (date !== null) {
-    return { value, problem: findRecentDateProblem(date, dateRules) };
+    return { value, problem: findDateWindowProblem(date, dateRules) };
   }
   const repairedDate = repairSeparatorsReadAsDigits(compact);
   if (repairedDate === null) {
@@ -127,21 +95,22 @@ const checkDate = (value: string, dateRules: DateRules): FormatCheck => {
   // The separators were guessed, so a person must check the date even when it fits.
   return {
     value: repairedDate.text,
-    problem: findRecentDateProblem(repairedDate.date, dateRules) ?? 'guessedDateSeparators',
+    problem: findDateWindowProblem(repairedDate.date, dateRules) ?? 'guessedDateSeparators',
   };
 };
 
-const findRecentDateProblem = (
+const findDateWindowProblem = (
   date: Dayjs,
-  { isRecentDate, today }: DateRules,
+  { dateWindow, today }: DateRules,
 ): FormatProblem | undefined => {
-  if (!isRecentDate) {
+  if (dateWindow === undefined) {
     return undefined;
   }
-  if (date.isAfter(today, 'day')) {
+  const { maxAgeMonths, allowsFutureDates } = dateWindow;
+  if (!allowsFutureDates && date.isAfter(today, 'day')) {
     return 'futureDate';
   }
-  if (date.isBefore(today.subtract(RECENT_DATE_MAX_AGE_MONTHS, 'month'), 'day')) {
+  if (maxAgeMonths !== undefined && date.isBefore(today.subtract(maxAgeMonths, 'month'), 'day')) {
     return 'oldDate';
   }
   return undefined;

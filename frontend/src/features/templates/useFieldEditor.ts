@@ -1,14 +1,13 @@
 import { useReducer } from 'react';
-import {
-  FORMATS_BY_FIELD_TYPE,
-  type BoundingBox,
-  type ChoiceOption,
-  type FieldFormat,
-  type FieldType,
-  type FixedFieldFormat,
-  type TemplateField,
+import type {
+  BoundingBox,
+  ChoiceOption,
+  FieldType,
+  FormFormat,
+  TemplateField,
 } from '../../api/schemas';
 import { createDefaultBox, enclosingBox, moveBox, type ImageSize } from './boxGeometry';
+import { createFormFormat, keepFormatsValid } from './formFormats';
 import { suggestUnusedKey } from './templateValidation';
 
 export type EditableFieldProperties = Pick<TemplateField, 'key' | 'label' | 'fieldType' | 'format'>;
@@ -17,8 +16,10 @@ export type NewOption = { optionId: string; imageSize: ImageSize };
 
 type FieldEditorState = {
   fields: TemplateField[];
+  formFormats: FormFormat[];
   selectedFieldId: string | null;
   addedFieldId: string | null;
+  addedFormFormatId: string | null;
   currentPageIndex: number;
 };
 
@@ -32,7 +33,10 @@ type FieldEditorAction =
   | { type: 'addOption'; fieldId: string; newOption: NewOption }
   | { type: 'renameOption'; fieldId: string; optionId: string; label: string }
   | { type: 'setOptionBox'; fieldId: string; optionId: string; box: BoundingBox }
-  | { type: 'removeOption'; fieldId: string; optionId: string };
+  | { type: 'removeOption'; fieldId: string; optionId: string }
+  | { type: 'addFormFormat' }
+  | { type: 'updateFormFormat'; formFormat: FormFormat }
+  | { type: 'removeFormFormat'; formFormatId: string };
 
 const replaceField = (
   fields: TemplateField[],
@@ -56,49 +60,20 @@ const replaceOption = (
     field.options.map((option) => (option.id === optionId ? change(option) : option)),
   );
 
-const suitsType = (format: FixedFieldFormat, fieldType: FieldType): boolean =>
-  FORMATS_BY_FIELD_TYPE[fieldType].includes(format.kind);
-
-/** A format following a choice keeps its link, but only the option formats the type suits. */
-const formatSuitingType = (
-  format: FieldFormat | undefined,
-  fieldType: FieldType,
-): FieldFormat | undefined => {
-  if (format === undefined || FORMATS_BY_FIELD_TYPE[fieldType].length === 0) {
-    return undefined;
-  }
-  if (format.kind !== 'followsChoice') {
-    return suitsType(format, fieldType) ? format : undefined;
-  }
-  const suitingOptionFormats = Object.entries(format.formatsByOption).filter(([, optionFormat]) =>
-    suitsType(optionFormat, fieldType),
-  );
-  return { ...format, formatsByOption: Object.fromEntries(suitingOptionFormats) };
-};
-
-/** A format cannot follow a choice field that was removed or is no longer a choice. */
-const dropFormatsFollowingMissingChoices = (fields: TemplateField[]): TemplateField[] => {
-  const choiceFieldIds = new Set(
-    fields.filter((field) => field.fieldType === 'choice').map((field) => field.id),
-  );
-  return fields.map((field) =>
-    field.format?.kind === 'followsChoice' && !choiceFieldIds.has(field.format.choiceFieldId)
-      ? { ...field, format: undefined }
-      : field,
-  );
-};
-
+/** Formats the new type does not suit are dropped afterwards, with every other format check. */
 const changeFieldType = (field: TemplateField, fieldType: FieldType): TemplateField => {
-  const format = formatSuitingType(field.format, fieldType);
   if (fieldType !== 'choice') {
-    return { ...field, fieldType, format, options: [] };
+    return { ...field, fieldType, options: [] };
   }
   if (field.fieldType === 'choice') {
     return field;
   }
   const firstOption = { id: crypto.randomUUID(), label: field.label, box: field.box };
-  return { ...field, fieldType, format, options: [firstOption] };
+  return { ...field, fieldType, options: [firstOption] };
 };
+
+const replaceFormFormat = (formFormats: FormFormat[], changed: FormFormat): FormFormat[] =>
+  formFormats.map((formFormat) => (formFormat.id === changed.id ? changed : formFormat));
 
 const updateField = (
   field: TemplateField,
@@ -137,8 +112,9 @@ const fieldEditorReducer = (
     case 'update':
       return {
         ...state,
-        fields: dropFormatsFollowingMissingChoices(
+        fields: keepFormatsValid(
           replaceField(state.fields, action.fieldId, (field) => updateField(field, action.changes)),
+          state.formFormats,
         ),
       };
     case 'setBox':
@@ -169,8 +145,9 @@ const fieldEditorReducer = (
     case 'remove':
       return {
         ...state,
-        fields: dropFormatsFollowingMissingChoices(
+        fields: keepFormatsValid(
           state.fields.filter((field) => field.id !== action.fieldId),
+          state.formFormats,
         ),
         selectedFieldId: state.selectedFieldId === action.fieldId ? null : state.selectedFieldId,
         addedFieldId: state.addedFieldId === action.fieldId ? null : state.addedFieldId,
@@ -203,6 +180,30 @@ const fieldEditorReducer = (
           removeOption(field, action.optionId),
         ),
       };
+    case 'addFormFormat': {
+      const newFormFormat = createFormFormat('pattern', { id: crypto.randomUUID(), name: '' });
+      return {
+        ...state,
+        formFormats: [...state.formFormats, newFormFormat],
+        addedFormFormatId: newFormFormat.id,
+      };
+    }
+    case 'updateFormFormat': {
+      const formFormats = replaceFormFormat(state.formFormats, action.formFormat);
+      return { ...state, formFormats, fields: keepFormatsValid(state.fields, formFormats) };
+    }
+    case 'removeFormFormat': {
+      const formFormats = state.formFormats.filter(
+        (formFormat) => formFormat.id !== action.formFormatId,
+      );
+      return {
+        ...state,
+        formFormats,
+        fields: keepFormatsValid(state.fields, formFormats),
+        addedFormFormatId:
+          state.addedFormFormatId === action.formFormatId ? null : state.addedFormFormatId,
+      };
+    }
   }
 };
 
@@ -217,11 +218,22 @@ export type FieldEditorActions = {
   removeOption: (fieldId: string, optionId: string) => void;
 };
 
-export const useFieldEditor = (initialFields: TemplateField[]) => {
+export type FormFormatActions = {
+  add: () => void;
+  update: (formFormat: FormFormat) => void;
+  remove: (formFormatId: string) => void;
+};
+
+export const useFieldEditor = (
+  initialFields: TemplateField[],
+  initialFormFormats: FormFormat[],
+) => {
   const [state, dispatch] = useReducer(fieldEditorReducer, {
     fields: initialFields,
+    formFormats: initialFormFormats,
     selectedFieldId: null,
     addedFieldId: null,
+    addedFormFormatId: null,
     currentPageIndex: 0,
   });
 
@@ -237,8 +249,13 @@ export const useFieldEditor = (initialFields: TemplateField[]) => {
       dispatch({ type: 'setOptionBox', fieldId, optionId, box }),
     removeOption: (fieldId, optionId) => dispatch({ type: 'removeOption', fieldId, optionId }),
   };
+  const formFormatActions: FormFormatActions = {
+    add: () => dispatch({ type: 'addFormFormat' }),
+    update: (formFormat) => dispatch({ type: 'updateFormFormat', formFormat }),
+    remove: (formFormatId) => dispatch({ type: 'removeFormFormat', formFormatId }),
+  };
   const addField = (imageSize: ImageSize) => dispatch({ type: 'add', imageSize });
   const showPage = (pageIndex: number) => dispatch({ type: 'showPage', pageIndex });
 
-  return { ...state, actions, addField, showPage };
+  return { ...state, actions, formFormatActions, addField, showPage };
 };

@@ -1,15 +1,16 @@
-import { nameField, phoneField } from '../../test/fixtures';
+import type { FormFormat } from '../../api/schemas';
+import { memberAccountFormat, nameField, phoneField } from '../../test/fixtures';
 import { isTemplateValid, suggestUnusedKey, validateTemplate } from './templateValidation';
 
 describe('validateTemplate', () => {
   it('accepts a named template with unique valid keys', () => {
-    const validation = validateTemplate('MPF', [nameField, phoneField]);
+    const validation = validateTemplate('MPF', [nameField, phoneField], [memberAccountFormat]);
 
     expect(isTemplateValid(validation)).toBe(true);
   });
 
   it('reports a blank name', () => {
-    const validation = validateTemplate('   ', [nameField]);
+    const validation = validateTemplate('   ', [nameField], []);
 
     expect(validation.isNameMissing).toBe(true);
     expect(isTemplateValid(validation)).toBe(false);
@@ -23,7 +24,7 @@ describe('validateTemplate', () => {
       { ...phoneField, id: 'd', key: 'phone' },
     ];
 
-    const validation = validateTemplate('MPF', fields);
+    const validation = validateTemplate('MPF', fields, []);
 
     expect(Object.fromEntries(validation.keyProblems)).toEqual({
       a: 'required',
@@ -33,32 +34,37 @@ describe('validateTemplate', () => {
     });
   });
 
-  it.each([
-    [{ kind: 'digits', minLength: 8, maxLength: 8 }, true],
-    [{ kind: 'digits', minLength: 8 }, true],
-    [{ kind: 'digits', maxLength: 3 }, true],
-    [{ kind: 'digits', minLength: 9, maxLength: 8 }, false],
-    [{ kind: 'hkid' }, true],
-  ] as const)('checks the digit lengths of the format %j', (format, isValid) => {
-    const validation = validateTemplate('MPF', [nameField, { ...phoneField, format }]);
+  it.each<[string, FormFormat, string[]]>([
+    ['a blank name', { ...memberAccountFormat, name: '  ' }, ['nameRequired']],
+    [
+      'digit lengths the wrong way round',
+      { ...memberAccountFormat, minLength: 9 },
+      ['digitLengths'],
+    ],
+    ['an empty pattern', { id: 'code', name: 'Code', kind: 'pattern', pattern: '' }, ['patternRequired']],
+    [
+      'a pattern with a space, and no name',
+      { id: 'code', name: '', kind: 'pattern', pattern: 'AA 99' },
+      ['nameRequired', 'patternHasSpaces'],
+    ],
+  ])('reports a form format with %s', (_case, formFormat, problems) => {
+    const validation = validateTemplate('MPF', [nameField], [formFormat]);
 
-    expect(validation.digitLengthProblemFieldIds.has(phoneField.id)).toBe(!isValid);
-    expect(isTemplateValid(validation)).toBe(isValid);
+    expect(validation.formFormatProblems.get(formFormat.id)).toEqual(problems);
+    expect(isTemplateValid(validation)).toBe(false);
   });
 
-  it('checks the digit lengths of each format a field may take from the choice it follows', () => {
-    const format = {
-      kind: 'followsChoice',
-      choiceFieldId: 'field-account-type',
-      formatsByOption: {
-        'option-personal': { kind: 'hkid' },
-        'option-joint': { kind: 'digits', minLength: 9, maxLength: 8 },
-      },
-    } as const;
+  it.each<[string, FormFormat]>([
+    ['digits with only a minimum', { id: 'digits', name: 'Digits', kind: 'digits', minLength: 8 }],
+    ['a pattern', { id: 'code', name: 'Code', kind: 'pattern', pattern: 'AA999-9' }],
+    [
+      'a date window',
+      { id: 'date', name: 'Recent', kind: 'dateWindow', maxAgeMonths: 6, allowsFutureDates: false },
+    ],
+  ])('accepts a form format with %s', (_case, formFormat) => {
+    const validation = validateTemplate('MPF', [nameField], [formFormat]);
 
-    const validation = validateTemplate('MPF', [{ ...nameField, format }]);
-
-    expect([...validation.digitLengthProblemFieldIds]).toEqual([nameField.id]);
+    expect(validation.formFormatProblems.size).toBe(0);
   });
 
   it('accepts camelCase and snake_case keys', () => {
@@ -67,7 +73,7 @@ describe('validateTemplate', () => {
       { ...phoneField, key: 'phone_number' },
     ];
 
-    expect(isTemplateValid(validateTemplate('MPF', fields))).toBe(true);
+    expect(isTemplateValid(validateTemplate('MPF', fields, []))).toBe(true);
   });
 });
 

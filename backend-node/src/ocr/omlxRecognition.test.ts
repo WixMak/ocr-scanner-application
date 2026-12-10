@@ -1,6 +1,7 @@
 import { jest } from '@jest/globals';
 import { CombModelUnavailableError } from '../errors.js';
 import { createRaster } from '../imaging/raster.js';
+import { digitsFormat } from '../test/formats.js';
 import { allowedCharactersFor } from './allowedCharacters.js';
 import {
   createOmlxRecognitionEngine,
@@ -15,7 +16,7 @@ const CONNECTION: OmlxConnection = {
   model: 'paddleocr-vl-empf-2026-12-07.1',
   apiKey: undefined,
 };
-const DIGITS = allowedCharactersFor('text', { kind: 'digits' });
+const DIGITS = allowedCharactersFor('text', digitsFormat());
 
 const toChatAnswer = (content: string, tokenLogprobs: number[] | null) => ({
   choices: [

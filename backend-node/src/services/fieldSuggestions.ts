@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import {
+  COMMON_FORMATS_BY_FIELD_TYPE,
   FIELD_KEY_MAX_LENGTH,
   type ChoiceOption,
+  type CommonFormat,
+  type CommonFormatName,
   type FieldType,
   type TemplateField,
 } from '../schemas.js';
@@ -42,6 +45,23 @@ const NUMBER_KEYWORDS = [
   '數量',
 ];
 
+/**
+ * Label words that suggest a common format, checked in order: a document number that may be an
+ * HKID or a passport gets the format that accepts both, and "surname in English" is a name.
+ */
+const COMMON_FORMAT_KEYWORDS: readonly { name: CommonFormatName; keywords: readonly string[] }[] = [
+  { name: 'email', keywords: ['email', 'e-mail', '電郵', '电邮'] },
+  { name: 'idNumber', keywords: ['passport', '護照', '护照'] },
+  { name: 'hkid', keywords: ['hkid', '香港身份證', '香港身份证'] },
+  { name: 'empfId', keywords: ['empf'] },
+  { name: 'hkPhoneNumber', keywords: ['mobile', 'phone', '手機', '手机', '電話', '电话'] },
+  // Not "bank no." or "branch no.": an account number label can say "(Exclude Bank No. and Branch No.)".
+  { name: 'bankNo', keywords: ['bank code', '銀行編號', '銀行號碼', '银行编号', '银行号码'] },
+  { name: 'branchNo', keywords: ['branch code', '分行編號', '分行號碼', '分行编号', '分行号码'] },
+  { name: 'englishName', keywords: ['name in english', 'english name', '英文姓名'] },
+  { name: 'chineseName', keywords: ['name in chinese', 'chinese name', '中文姓名'] },
+];
+
 const createId = (): string => randomUUID().replaceAll('-', '');
 
 /** Keys must be unique across the whole form, not just within one page. */
@@ -51,14 +71,16 @@ export const suggestTemplateFields = (slotsByPage: DetectedSlot[][]): TemplateFi
     slots.map((slot) => {
       const key = suggestFieldKey(slot.label, usedKeys);
       usedKeys.add(key);
+      const fieldType = suggestFieldType(slot);
       return {
         id: createId(),
         key,
         label: slot.label,
-        fieldType: suggestFieldType(slot),
+        fieldType,
         pageIndex,
         box: slot.box,
         options: slot.options.map(toChoiceOption),
+        format: suggestCommonFormat(slot.label, fieldType),
       };
     }),
   );
@@ -131,4 +153,19 @@ export const guessFieldType = (label: string): FieldType => {
     return 'number';
   }
   return 'text';
+};
+
+/** The first common format the label's words suggest, if it suits the field's type. */
+export const suggestCommonFormat = (
+  label: string,
+  fieldType: FieldType,
+): CommonFormat | undefined => {
+  const lowered = label.toLowerCase();
+  const suggested = COMMON_FORMAT_KEYWORDS.find(({ keywords }) =>
+    keywords.some((keyword) => lowered.includes(keyword)),
+  );
+  if (suggested === undefined || !COMMON_FORMATS_BY_FIELD_TYPE[fieldType].includes(suggested.name)) {
+    return undefined;
+  }
+  return { kind: 'common', name: suggested.name };
 };

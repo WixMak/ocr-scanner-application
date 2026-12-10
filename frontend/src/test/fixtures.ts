@@ -1,4 +1,5 @@
 import type {
+  DigitsFormFormat,
   ExtractedField,
   ExtractionProgressEvent,
   HealthStatus,
@@ -99,10 +100,19 @@ export const twoPageDraft: TemplateDraft = {
   fields: [nameField, phoneField, signatureField],
 };
 
+export const memberAccountFormat: DigitsFormFormat = {
+  id: 'format-member-account',
+  name: 'Member account number',
+  kind: 'digits',
+  minLength: 8,
+  maxLength: 8,
+};
+
 export const template: Template = {
   id: TEMPLATE_ID,
   name: 'MPF Enrolment',
   pages: [PAGE_SIZE],
+  formats: [],
   fields: [nameField, phoneField],
   createdAt: '2026-11-20T08:00:00Z',
   updatedAt: '2026-11-21T09:30:00Z',

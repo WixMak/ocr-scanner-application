@@ -2,7 +2,12 @@ import type { TextLine } from '../ocr/types.js';
 import { FIELD_KEY_MAX_LENGTH } from '../schemas.js';
 import { NAME_LABEL_BOX, makeBlankForm } from '../test/forms.js';
 import { createDetectedSlot, detectFieldSlots, type DetectedOption } from './fieldDetection.js';
-import { guessFieldType, suggestFieldKey, suggestTemplateFields } from './fieldSuggestions.js';
+import {
+  guessFieldType,
+  suggestCommonFormat,
+  suggestFieldKey,
+  suggestTemplateFields,
+} from './fieldSuggestions.js';
 
 const nameLabelLine = (): TextLine => ({ text: 'Name:', confidence: 0.99, box: NAME_LABEL_BOX });
 
@@ -106,5 +111,44 @@ describe('suggestTemplateFields', () => {
     );
 
     expect(suggestTemplateFields([[slot]])[0]?.fieldType).toBe('text');
+  });
+});
+
+describe('suggestCommonFormat', () => {
+  it.each([
+    ['Email Address 電郵地址', 'text', 'email'],
+    ['HKID Card / Passport No. 香港身份證 / 護照號碼', 'text', 'idNumber'],
+    ['HKID No.', 'text', 'hkid'],
+    ['eMPF ID', 'number', 'empfId'],
+    ['Mobile Phone No. 手提電話號碼', 'number', 'hkPhoneNumber'],
+    ['Bank No. 銀行編號', 'text', 'bankNo'],
+    ['Branch No. 分行號碼', 'number', 'branchNo'],
+    ['Bank Code', 'number', 'bankNo'],
+    ['Surname in English 英文姓氏', 'text', 'englishName'],
+    ['Chinese Name 中文姓名', 'text', 'chineseName'],
+  ] as const)('suggests a common format for %s', (label, fieldType, name) => {
+    expect(suggestCommonFormat(label, fieldType)).toEqual({ kind: 'common', name });
+  });
+
+  it.each([
+    ['a label without a format word', 'Address 地址', 'text'],
+    [
+      'an account number label that names the bank number it leaves out',
+      'Account No. (Exclude Bank No. and Branch No.)',
+      'text',
+    ],
+    ['a format that does not suit the field type', 'Email Address', 'number'],
+    ['a field without a value to check', 'Mobile phone', 'signature'],
+  ] as const)('suggests none for %s', (_case, label, fieldType) => {
+    expect(suggestCommonFormat(label, fieldType)).toBeUndefined();
+  });
+
+  it('gives a scanned field the common format its label suggests', () => {
+    const slot = createDetectedSlot('Mobile Phone No.', { x: 10, y: 10, width: 200, height: 40 });
+
+    expect(suggestTemplateFields([[slot]])[0]?.format).toEqual({
+      kind: 'common',
+      name: 'hkPhoneNumber',
+    });
   });
 });

@@ -1,6 +1,7 @@
 import { CombModelUnavailableError } from '../errors.js';
 import { createRaster } from '../imaging/raster.js';
 import { createFakeCropReader } from '../test/fakes.js';
+import { dateWindowFormat, digitsFormat } from '../test/formats.js';
 import { createCombRoutedFieldReader, createSingleEngineFieldReader } from './fieldReaders.js';
 import { stripFillCharacters } from './textNormalisation.js';
 import type { CropReader } from './types.js';
@@ -33,7 +34,7 @@ describe('createSingleEngineFieldReader', () => {
     const engine = createFakeCropReader({ name: 'paddle', text: '024', confidence: 0.92 });
     const reader = createSingleEngineFieldReader({ engine, confidenceThreshold: THRESHOLD });
 
-    await reader.readField(CROP, 'text', { format: { kind: 'digits' } });
+    await reader.readField(CROP, 'text', { format: digitsFormat() });
     await reader.readField(CROP, 'text');
 
     const [digitsField, freeTextField] = engine.readOptions;
@@ -89,7 +90,11 @@ describe('createCombRoutedFieldReader', () => {
 
   it.each([
     ['a date field', 'date' as const, {}],
-    ['a field in the recent-date format', 'text' as const, { format: { kind: 'recentDate' as const } }],
+    [
+      'a field with a date window',
+      'text' as const,
+      { format: dateWindowFormat({ maxAgeMonths: 6, allowsFutureDates: false }) },
+    ],
   ])('reads %s with the other engine even when it is a comb', async (_, fieldType, options) => {
     const { combEngine, otherEngine, reader } = createReader();
 
@@ -140,7 +145,7 @@ describe('createCombRoutedFieldReader', () => {
   it('passes the allowed characters on to the engine it picks', async () => {
     const { combEngine, reader } = createReader();
 
-    await reader.readField(CROP, 'text', { isCombField: true, format: { kind: 'digits' } });
+    await reader.readField(CROP, 'text', { isCombField: true, format: digitsFormat() });
 
     const [combField] = combEngine.readOptions;
     expect([...(combField?.allowedCharacters ?? [])].sort().join('')).toBe(' 0123456789');

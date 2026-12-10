@@ -3,9 +3,48 @@ import { z } from 'zod';
 export const FIELD_TYPES = ['text', 'number', 'date', 'choice', 'signature'] as const;
 export const FIELD_STATUSES = ['confirmed', 'review', 'empty'] as const;
 
-export const FIELD_FORMAT_KINDS = ['hkid', 'digits', 'recentDate'] as const;
+/** Built-in formats with one rule for every form, picked by name. */
+export const COMMON_FORMAT_NAMES = [
+  'digitsOnly',
+  'bankNo',
+  'branchNo',
+  'hkid',
+  'idNumber',
+  'empfId',
+  'empfIdEmployer',
+  'empfIdMember',
+  'accountNumber',
+  'email',
+  'hkPhoneNumber',
+  'cnPhoneNumber',
+  'phoneNumber',
+  'referenceNumber',
+  'chineseName',
+  'englishName',
+  'awdId',
+  'isceeNo',
+] as const;
+/** Formats a template defines for its own fields, with the rules set for that form. */
+export const FORM_FORMAT_KINDS = ['pattern', 'digits', 'dateWindow'] as const;
 export const FORMAT_PROBLEMS = [
+  'invalidBankNo',
+  'invalidBranchNo',
   'invalidHkid',
+  'invalidIdNumber',
+  'invalidEmpfId',
+  'invalidEmpfIdEmployer',
+  'invalidEmpfIdMember',
+  'invalidAccountNumber',
+  'invalidEmail',
+  'invalidHkPhoneNumber',
+  'invalidCnPhoneNumber',
+  'invalidPhoneNumber',
+  'invalidReferenceNumber',
+  'invalidChineseName',
+  'invalidEnglishName',
+  'invalidAwdId',
+  'invalidIsceeNo',
+  'patternMismatch',
   'notDigits',
   'tooFewDigits',
   'tooManyDigits',
@@ -17,33 +56,50 @@ export const FORMAT_PROBLEMS = [
 
 export const fieldTypeSchema = z.enum(FIELD_TYPES);
 export const fieldStatusSchema = z.enum(FIELD_STATUSES);
-export const fieldFormatKindSchema = z.enum(FIELD_FORMAT_KINDS);
+export const commonFormatNameSchema = z.enum(COMMON_FORMAT_NAMES);
+export const formFormatKindSchema = z.enum(FORM_FORMAT_KINDS);
 export const formatProblemSchema = z.enum(FORMAT_PROBLEMS);
 
-const hkidFormatSchema = z.object({ kind: z.literal('hkid') });
-const digitsFormatSchema = z.object({
-  kind: z.literal('digits'),
-  minLength: z.number().int().positive().optional(),
-  maxLength: z.number().int().positive().optional(),
-});
-const recentDateFormatSchema = z.object({ kind: z.literal('recentDate') });
+const commonFormatSchema = z.object({ kind: z.literal('common'), name: commonFormatNameSchema });
+const formFormatReferenceSchema = z.object({ kind: z.literal('form'), formFormatId: z.string() });
 
-/** What a field's value must look like; a value that does not is sent for review. */
+/**
+ * What a field's value must look like: a common format, or one of its template's own formats.
+ * A value that does not fit is sent for review.
+ */
 export const fixedFieldFormatSchema = z.discriminatedUnion('kind', [
-  hkidFormatSchema,
-  digitsFormatSchema,
-  recentDateFormatSchema,
+  commonFormatSchema,
+  formFormatReferenceSchema,
 ]);
 
 /** A fixed format, or one taken from whichever option is ticked in a choice field. */
 export const fieldFormatSchema = z.discriminatedUnion('kind', [
-  hkidFormatSchema,
-  digitsFormatSchema,
-  recentDateFormatSchema,
+  commonFormatSchema,
+  formFormatReferenceSchema,
   z.object({
     kind: z.literal('followsChoice'),
     choiceFieldId: z.string(),
     formatsByOption: z.record(z.string(), fixedFieldFormatSchema),
+  }),
+]);
+
+const formFormatBase = { id: z.string(), name: z.string() };
+
+/** A form's own format, which its fields refer to by id so that several can share one rule. */
+export const formFormatSchema = z.discriminatedUnion('kind', [
+  z.object({ ...formFormatBase, kind: z.literal('pattern'), pattern: z.string() }),
+  z.object({
+    ...formFormatBase,
+    kind: z.literal('digits'),
+    minLength: z.number().int().positive().optional(),
+    maxLength: z.number().int().positive().optional(),
+  }),
+  z.object({
+    ...formFormatBase,
+    kind: z.literal('dateWindow'),
+    /** Left out for no limit on how old the date may be. */
+    maxAgeMonths: z.number().int().positive().optional(),
+    allowsFutureDates: z.boolean(),
   }),
 ]);
 
@@ -86,6 +142,7 @@ export const templateSchema = z.object({
   id: z.string(),
   name: z.string(),
   pages: z.array(pageSizeSchema).min(1),
+  formats: z.array(formFormatSchema),
   fields: z.array(templateFieldSchema),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -218,11 +275,15 @@ export const extractionEventSchema = z.discriminatedUnion('kind', [
 
 export type FieldType = z.infer<typeof fieldTypeSchema>;
 export type FieldStatus = z.infer<typeof fieldStatusSchema>;
+export type CommonFormatName = z.infer<typeof commonFormatNameSchema>;
 export type FixedFieldFormat = z.infer<typeof fixedFieldFormatSchema>;
 export type FieldFormat = z.infer<typeof fieldFormatSchema>;
-export type FieldFormatKind = z.infer<typeof fieldFormatKindSchema>;
-export type DigitsFormat = Extract<FixedFieldFormat, { kind: 'digits' }>;
 export type FollowsChoiceFormat = Extract<FieldFormat, { kind: 'followsChoice' }>;
+export type FormFormat = z.infer<typeof formFormatSchema>;
+export type FormFormatKind = z.infer<typeof formFormatKindSchema>;
+export type PatternFormFormat = Extract<FormFormat, { kind: 'pattern' }>;
+export type DigitsFormFormat = Extract<FormFormat, { kind: 'digits' }>;
+export type DateWindowFormFormat = Extract<FormFormat, { kind: 'dateWindow' }>;
 export type FormatProblem = z.infer<typeof formatProblemSchema>;
 export type BoundingBox = z.infer<typeof boundingBoxSchema>;
 export type PageSize = z.infer<typeof pageSizeSchema>;
@@ -243,13 +304,40 @@ export type ExtractionEvent = z.infer<typeof extractionEventSchema>;
 export type ExtractionProgressEvent = Exclude<ExtractionEvent, { kind: 'failed' }>;
 export type HealthStatus = z.infer<typeof healthStatusSchema>;
 
-export type TemplateInput = Pick<Template, 'name' | 'fields'>;
+export type TemplateInput = Pick<Template, 'name' | 'formats' | 'fields'>;
 
-/** Which fixed formats suit which field types; choice and signature fields have no value. */
-export const FORMATS_BY_FIELD_TYPE: Readonly<Record<FieldType, readonly FieldFormatKind[]>> = {
-  text: ['hkid', 'digits'],
-  number: ['digits'],
-  date: ['recentDate'],
+const DIGIT_ONLY_COMMON_FORMATS = [
+  'digitsOnly',
+  'bankNo',
+  'branchNo',
+  'empfId',
+  'empfIdEmployer',
+  'empfIdMember',
+  'accountNumber',
+  'hkPhoneNumber',
+  'cnPhoneNumber',
+  'phoneNumber',
+  'isceeNo',
+] as const satisfies readonly CommonFormatName[];
+
+/** Which common formats suit which field types; choice and signature fields have no value. */
+export const COMMON_FORMATS_BY_FIELD_TYPE: Readonly<
+  Record<FieldType, readonly CommonFormatName[]>
+> = {
+  text: COMMON_FORMAT_NAMES,
+  number: DIGIT_ONLY_COMMON_FORMATS,
+  date: [],
+  choice: [],
+  signature: [],
+};
+
+/** Which kinds of form format suit which field types. */
+export const FORM_FORMAT_KINDS_BY_FIELD_TYPE: Readonly<
+  Record<FieldType, readonly FormFormatKind[]>
+> = {
+  text: ['pattern', 'digits'],
+  number: ['pattern', 'digits'],
+  date: ['dateWindow'],
   choice: [],
   signature: [],
 };

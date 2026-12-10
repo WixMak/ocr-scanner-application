@@ -1,36 +1,37 @@
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import {
-  FORMATS_BY_FIELD_TYPE,
-  fieldFormatKindSchema,
-  type FieldFormat,
-  type FixedFieldFormat,
-  type FollowsChoiceFormat,
-  type TemplateField,
+import type {
+  FieldFormat,
+  FixedFieldFormat,
+  FollowsChoiceFormat,
+  FormFormat,
+  TemplateField,
 } from '../../api/schemas';
-import { DigitLengthsEditor } from './DigitLengthsEditor';
+import { FixedFormatOptions } from './FixedFormatOptions';
+import { FollowsChoiceOptions } from './FollowsChoiceOptions';
+import { canHaveFormat } from './formFormats';
+import {
+  FOLLOWS_CHOICE_PREFIX,
+  followsChoiceSelectValue,
+  NO_FORMAT,
+  parseFixedFormatSelectValue,
+  toFixedFormatSelectValue,
+} from './formatSelectValue';
 import { OptionFormatEditor } from './OptionFormatEditor';
-
-const NO_FORMAT = 'none';
-const FOLLOWS_CHOICE_PREFIX = 'follows:';
 
 export const fieldFormatInputId = (fieldId: string): string => `field-${fieldId}-format`;
 
-const toSelectValue = (format: FieldFormat | undefined): string => {
-  if (format === undefined) {
-    return NO_FORMAT;
-  }
-  return format.kind === 'followsChoice'
-    ? `${FOLLOWS_CHOICE_PREFIX}${format.choiceFieldId}`
-    : format.kind;
-};
+const toSelectValue = (format: FieldFormat | undefined): string =>
+  format?.kind === 'followsChoice'
+    ? followsChoiceSelectValue(format.choiceFieldId)
+    : toFixedFormatSelectValue(format);
 
 const toFormat = (selectValue: string): FieldFormat | undefined => {
   if (selectValue.startsWith(FOLLOWS_CHOICE_PREFIX)) {
     const choiceFieldId = selectValue.slice(FOLLOWS_CHOICE_PREFIX.length);
     return { kind: 'followsChoice', choiceFieldId, formatsByOption: {} };
   }
-  const parsed = fieldFormatKindSchema.safeParse(selectValue);
-  return parsed.success ? { kind: parsed.data } : undefined;
+  return parseFixedFormatSelectValue(selectValue);
 };
 
 const withOptionFormat = (
@@ -48,28 +49,47 @@ const withOptionFormat = (
   return { ...format, formatsByOption: Object.fromEntries(optionFormats) };
 };
 
-const nameOf = (field: TemplateField): string => field.label || field.key;
+const describeFormFormat = (formFormat: FormFormat, t: TFunction<'templates'>): string => {
+  if (formFormat.kind === 'pattern') {
+    return t('field.formatHints.form.pattern', { pattern: formFormat.pattern });
+  }
+  return t(`field.formatHints.form.${formFormat.kind}`, { name: formFormat.name });
+};
+
+const describeFormat = (
+  format: FieldFormat | undefined,
+  formFormats: readonly FormFormat[],
+  t: TFunction<'templates'>,
+): string => {
+  if (format?.kind === 'followsChoice') {
+    return t('field.formatHints.followsChoice');
+  }
+  if (format?.kind === 'common') {
+    return t(`field.formatHints.common.${format.name}`);
+  }
+  const formFormat = formFormats.find(({ id }) => id === format?.formFormatId);
+  return formFormat ? describeFormFormat(formFormat, t) : t('field.formatHints.none');
+};
 
 type FieldFormatEditorProps = {
   field: TemplateField;
   /** The choice fields of the template, which a format can follow. */
   choiceFields: TemplateField[];
-  shouldShowProblems: boolean;
+  /** The template's own formats, which a field can use by name. */
+  formFormats: readonly FormFormat[];
   onFocus: () => void;
   onChange: (format: FieldFormat | undefined) => void;
 };
 
-/** Choice and signature fields have no value to check, so they get no format. */
 export const FieldFormatEditor = ({
   field,
   choiceFields,
-  shouldShowProblems,
+  formFormats,
   onFocus,
   onChange,
 }: FieldFormatEditorProps) => {
   const { t } = useTranslation('templates');
-  const suitableFormats = FORMATS_BY_FIELD_TYPE[field.fieldType];
-  if (suitableFormats.length === 0) {
+  if (!canHaveFormat(field.fieldType)) {
     return null;
   }
   const { format } = field;
@@ -93,30 +113,13 @@ export const FieldFormatEditor = ({
           onChange={(event) => onChange(toFormat(event.target.value))}
         >
           <option value={NO_FORMAT}>{t('field.formats.none')}</option>
-          {suitableFormats.map((kind) => (
-            <option key={kind} value={kind}>
-              {t(`field.formats.${kind}`)}
-            </option>
-          ))}
-          {choiceFields.map((choiceField) => (
-            <option key={choiceField.id} value={`${FOLLOWS_CHOICE_PREFIX}${choiceField.id}`}>
-              {t('field.formats.followsChoice', { choice: nameOf(choiceField) })}
-            </option>
-          ))}
+          <FixedFormatOptions fieldType={field.fieldType} formFormats={formFormats} />
+          <FollowsChoiceOptions choiceFields={choiceFields} />
         </select>
         <p id={formatHintId} className="hint">
-          {t(`field.formatHints.${format?.kind ?? NO_FORMAT}`)}
+          {describeFormat(format, formFormats, t)}
         </p>
       </div>
-      {format?.kind === 'digits' && (
-        <DigitLengthsEditor
-          idPrefix={`field-${field.id}`}
-          format={format}
-          shouldShowProblems={shouldShowProblems}
-          onFocus={onFocus}
-          onChange={onChange}
-        />
-      )}
       {format?.kind === 'followsChoice' && followedChoiceField && (
         <div className="field-row__option-formats">
           {followedChoiceField.options.map((option) => (
@@ -125,8 +128,8 @@ export const FieldFormatEditor = ({
               idPrefix={`field-${field.id}-option-${option.id}`}
               option={option}
               fieldType={field.fieldType}
+              formFormats={formFormats}
               format={format.formatsByOption[option.id]}
-              shouldShowProblems={shouldShowProblems}
               onFocus={onFocus}
               onChange={(optionFormat) => onChange(withOptionFormat(format, option.id, optionFormat))}
             />

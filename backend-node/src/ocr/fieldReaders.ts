@@ -37,7 +37,7 @@ export const createSingleEngineFieldReader = ({
 
 // The comb model reads a date only as separate day, month and year boxes, never with separators.
 const holdsDate = (fieldType: FieldType, { format }: ReadFieldOptions): boolean =>
-  fieldType === 'date' || format?.kind === 'recentDate';
+  fieldType === 'date' || format?.kind === 'dateWindow';
 
 const isReadByCombEngine = (fieldType: FieldType, options: ReadFieldOptions): boolean =>
   options.isCombField === true && !holdsDate(fieldType, options);

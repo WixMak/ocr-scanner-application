@@ -18,6 +18,7 @@ import type {
   ExtractionStep,
   FieldFormat,
   FieldType,
+  FormFormat,
   Template,
   TemplateField,
 } from '../schemas.js';
@@ -28,6 +29,7 @@ import {
   createFakeFieldReader,
   FAKE_WRITTEN_BOX_CHECK,
 } from '../test/fakes.js';
+import { commonFormat, dateWindowFormat, digitsFormat, patternFormat } from '../test/formats.js';
 import {
   NAME_ANSWER_BOX,
   NAME_LABEL_BOX,
@@ -83,12 +85,13 @@ type TemplateOptions = {
   keepField?: (field: TemplateField) => boolean;
   fieldType?: FieldType;
   format?: FieldFormat;
+  formats?: FormFormat[];
   slot?: DetectedSlot;
 };
 
 const createTemplateFrom = async (
   pages: Raster[],
-  { keepField = () => true, fieldType, format, slot = nameSlot() }: TemplateOptions = {},
+  { keepField = () => true, fieldType, format, formats, slot = nameSlot() }: TemplateOptions = {},
 ): Promise<Template> => {
   const draft = await buildTemplateDraft(pages, {
     detector: createFakeFieldDetector([slot]),
@@ -100,7 +103,7 @@ const createTemplateFrom = async (
     fieldType: fieldType ?? field.fieldType,
     format,
   }));
-  return store.create({ name: 'Form', draftId: draft.draftId, fields });
+  return store.create({ name: 'Form', draftId: draft.draftId, formats, fields });
 };
 
 const extract = async (
@@ -499,13 +502,18 @@ describe('extractFormValues checking formats', () => {
   const TODAY = dayjs('2026-12-02');
 
   const extractWithFormat = async (
-    { fieldType, format }: { fieldType: FieldType; format: FieldFormat },
+    {
+      fieldType,
+      format,
+      formats,
+    }: { fieldType: FieldType; format: FieldFormat; formats?: FormFormat[] },
     reader: FieldValueReader,
   ) => {
     const blankForm = makeBlankForm();
     const template = await createTemplateFrom([blankForm], {
       fieldType,
       format,
+      formats,
     });
     const result = await extractFormValues([writeOnForm(blankForm, 'Chan')], {
       template,
@@ -520,9 +528,15 @@ describe('extractFormValues checking formats', () => {
     return field;
   };
 
+  const DIGITS = digitsFormat();
+  const usingFormFormat = (formFormat: FormFormat): FieldFormat => ({
+    kind: 'form',
+    formFormatId: formFormat.id,
+  });
+
   it('tidies a value that fits its format, keeping its status', async () => {
     const field = await extractWithFormat(
-      { fieldType: 'number', format: { kind: 'digits' } },
+      { fieldType: 'number', format: commonFormat('hkPhoneNumber') },
       createFakeFieldReader({ value: '9123 4567' }),
     );
 
@@ -530,17 +544,31 @@ describe('extractFormValues checking formats', () => {
     expect(field.formatProblem).toBeUndefined();
   });
 
-  it('tells the reader the field’s format', async () => {
+  it('tells the reader the rule of the form format the field uses', async () => {
     const reader = createFakeFieldReader({ value: '9123 4567' });
 
-    await extractWithFormat({ fieldType: 'number', format: { kind: 'digits' } }, reader);
+    await extractWithFormat(
+      { fieldType: 'number', format: usingFormFormat(DIGITS), formats: [DIGITS] },
+      reader,
+    );
 
-    expect(reader.formats).toEqual([{ kind: 'digits' }]);
+    expect(reader.formats).toEqual([DIGITS]);
+  });
+
+  it('checks a value against the form format the field uses', async () => {
+    const code = patternFormat('AA9999');
+
+    const field = await extractWithFormat(
+      { fieldType: 'text', format: usingFormFormat(code), formats: [code] },
+      createFakeFieldReader({ value: 'AB12345', confidence: 0.99 }),
+    );
+
+    expect(field).toMatchObject({ status: 'review', formatProblem: 'patternMismatch' });
   });
 
   it('sends a value that does not fit its format for review, however sure the reader is', async () => {
     const field = await extractWithFormat(
-      { fieldType: 'text', format: { kind: 'hkid' } },
+      { fieldType: 'text', format: commonFormat('hkid') },
       createFakeFieldReader({ value: 'N3699063', confidence: 0.99 }),
     );
 
@@ -551,13 +579,34 @@ describe('extractFormValues checking formats', () => {
     });
   });
 
-  it('checks a recent date against the day the form is checked on', async () => {
+  it('checks a date against the form’s date window on the day the form is checked', async () => {
+    const recentDate = dateWindowFormat({ maxAgeMonths: 6, allowsFutureDates: false });
+
     const field = await extractWithFormat(
-      { fieldType: 'date', format: { kind: 'recentDate' } },
+      { fieldType: 'date', format: usingFormFormat(recentDate), formats: [recentDate] },
       createFakeFieldReader({ value: '19/11/2020' }),
     );
 
     expect(field).toMatchObject({ status: 'review', formatProblem: 'oldDate' });
+  });
+
+  it('leaves a value unchecked when its form format is not in the template', async () => {
+    const blankForm = makeBlankForm();
+    const savedTemplate = await createTemplateFrom([blankForm], { fieldType: 'number' });
+    const template: Template = {
+      ...savedTemplate,
+      fields: savedTemplate.fields.map((field) => ({ ...field, format: usingFormFormat(DIGITS) })),
+    };
+    const reader = createFakeFieldReader({ value: '9123 x' });
+
+    const result = await extractFormValues([writeOnForm(blankForm, 'Chan')], {
+      template,
+      blankPages: await store.loadBlankPages(template),
+      reader,
+    });
+
+    expect(result.fields[0]?.formatProblem).toBeUndefined();
+    expect(reader.formats).toEqual([undefined]);
   });
 });
 
@@ -1014,7 +1063,7 @@ describe('extractFormValues with a format that follows a choice', () => {
     format: {
       kind: 'followsChoice',
       choiceFieldId: documentType.id,
-      formatsByOption: { 'hkid-card': { kind: 'hkid' } },
+      formatsByOption: { 'hkid-card': commonFormat('hkid') },
     },
   };
 
@@ -1068,12 +1117,44 @@ describe('extractFormValues with a format that follows a choice', () => {
   });
 
   it.each([
-    ['the format of the ticked option', [HKID_CARD_BOX], { kind: 'hkid' }],
+    ['the format of the ticked option', [HKID_CARD_BOX], commonFormat('hkid')],
     ['no format when the ticked option has none', [PASSPORT_BOX], undefined],
   ])('tells the reader %s', async (_case, ticked, format) => {
     const { reader } = await extractDocumentNo(ticked);
 
     expect(reader.formats).toEqual([format]);
+  });
+
+  it('looks up a form format given to the ticked option', async () => {
+    const passportNo = patternFormat('A9999999');
+    const blankForm = makeBlankForm();
+    const draftId = await store.saveDraftImages([blankForm]);
+    const template = await store.create({
+      name: 'Bank form',
+      draftId,
+      formats: [passportNo],
+      fields: [
+        {
+          ...documentNo,
+          format: {
+            kind: 'followsChoice',
+            choiceFieldId: documentType.id,
+            formatsByOption: { passport: { kind: 'form', formFormatId: passportNo.id } },
+          },
+        },
+        documentType,
+      ],
+    });
+    const reader = createFakeFieldReader({ value: 'N3699063' });
+
+    const result = await extractFormValues([tick(writeOnForm(blankForm, 'N3699063'), [PASSPORT_BOX])], {
+      template,
+      blankPages: await store.loadBlankPages(template),
+      reader,
+    });
+
+    expect(reader.formats).toEqual([passportNo]);
+    expect(result.fields[0]?.formatProblem).toBeUndefined();
   });
 
   it('reports the choice before the field that waits for it', async () => {

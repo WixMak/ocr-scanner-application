@@ -1,6 +1,6 @@
 import { Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { FIELD_TYPES, fieldTypeSchema, type TemplateField } from '../../api/schemas';
+import { FIELD_TYPES, fieldTypeSchema, type FormFormat, type TemplateField } from '../../api/schemas';
 import { BOX_DIMENSIONS, setBoxDimension, type ImageSize } from './boxGeometry';
 import { ChoiceOptionsEditor } from './ChoiceOptionsEditor';
 import { FieldFormatEditor } from './FieldFormatEditor';
@@ -16,11 +16,17 @@ export const fieldKeyInputId = (fieldId: string): string => `field-key-${fieldId
 
 const focusElement = (element: HTMLElement | null) => element?.focus();
 
+/** What a field's format can come from besides the common formats. */
+type FormatSources = {
+  /** The choice fields of the template, which the field's format can follow. */
+  choiceFields: TemplateField[];
+  formFormats: readonly FormFormat[];
+};
+
 type FieldEditorRowProps = {
   field: TemplateField;
   problems: FieldProblems;
-  /** The choice fields of the template, which the field's format can follow. */
-  choiceFields: TemplateField[];
+  formatSources: FormatSources;
   isSelected: boolean;
   shouldFocusKey: boolean;
   imageSize: ImageSize;
@@ -30,7 +36,7 @@ type FieldEditorRowProps = {
 export const FieldEditorRow = ({
   field,
   problems,
-  choiceFields,
+  formatSources,
   isSelected,
   shouldFocusKey,
   imageSize,
@@ -111,8 +117,8 @@ export const FieldEditorRow = ({
         </div>
         <FieldFormatEditor
           field={field}
-          choiceFields={choiceFields}
-          shouldShowProblems={problems.hasWrongDigitLengths}
+          choiceFields={formatSources.choiceFields}
+          formFormats={formatSources.formFormats}
           onFocus={selectThisField}
           onChange={(format) => actions.update(field.id, { format })}
         />

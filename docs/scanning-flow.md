@@ -59,10 +59,25 @@ blank form (PDF or image)
   Only" (`STAFF_ONLY_HEADING_PATTERN`).
 - **Labels** are read with the same Paddle model that reads handwriting. Keys are camelCase
   (`姓名 Full Name` → `fullName`). Types are guessed from words in the label (`DATE_KEYWORDS`,
-  `SIGNATURE_KEYWORDS`, `NUMBER_KEYWORDS`).
+  `SIGNATURE_KEYWORDS`, `NUMBER_KEYWORDS`). A common format is pre-selected from the label too
+  (`COMMON_FORMAT_KEYWORDS`: email, passport → ID number, HKID, eMPF, mobile/phone → HK phone,
+  銀行編號 / bank code → bank number, 分行號碼 / branch code → branch number, English and Chinese
+  name), only when it suits the guessed type. English "bank no." is not a keyword: account number
+  labels often say "(Exclude Bank No. and Branch No.)".
 - Detection is a starting point. **A person must review every template** in the editor: fix boxes,
-  names and types, and add formats (HKID, digits with lengths, recent date, or a format that
-  follows a tick box). The saved template is the source of truth for that form.
+  names and types, and set formats. The saved template is the source of truth for that form.
+- **Two kinds of format.** A field's `format` is one of:
+  - a **common format** (`{ kind: 'common', name }`): built in and the same on every form. These
+    are the rules of the online forms, matched against the whole value: `digitsOnly` (any length),
+    `bankNo` and `branchNo` (exactly 3 digits each), `hkid` (with check digit),
+    `idNumber`, `empfId`, `empfIdEmployer`, `empfIdMember`, `accountNumber`, `email`,
+    `hkPhoneNumber`, `cnPhoneNumber`, `phoneNumber`, `referenceNumber`, `chineseName`,
+    `englishName`, `awdId`, `isceeNo` (`services/commonFormats.ts`).
+  - a **form format** (`{ kind: 'form', formFormatId }`): a named rule in the template's own
+    `formats`, shared by every field that uses it. A rule is a `pattern` mask (9 = digit, A = letter,
+    any other character as written, such as `AA999999`), `digits` with optional lengths, or a
+    `dateWindow` (`maxAgeMonths`, `allowsFutureDates`) for date fields.
+  - a format that **follows a tick box**, giving a common or form format per option.
 - A template stores **the normalised blank pages** (1654 px wide, deskewed) next to its JSON.
   Extraction lines every scan up against those images, so store them as they are; do not keep
   the original upload in their place.
@@ -125,17 +140,23 @@ Stage by stage:
 | 8 | Empty / signature | `imaging/ink.ts` `hasWritingLeft` | No writing left → `empty`, the model is not called. Signatures report only signed or not | — |
 | 9 | Tick boxes | `imaging/ink.ts` `hasAddedInk` | Compares each option's box with the blank form. 0 ticked → `empty`, 1 → `confirmed`, more than 1 → `review`. Value = the ticked options' labels | `MIN_ADDED_INK_PER_CHARACTER_AREA = 0.01` |
 | 10 | Read | `ocr/paddleRecognition.ts`, `ocr/omlxRecognition.ts`, `imaging/writingBox.ts`, `ocr/allowedCharacters.ts`, `imaging/combCells.ts`, `ocr/fieldReaders.ts` | Picks the model: a field is a comb when the blank form prints at least 2 cell walls inside its box (full walls or ticks rising from the base line). Comb fields that are not dates go to the oMLX comb model when `OCR_COMB_OMLX_*` is set: the erased crop as a PNG, prompt `OCR:`, temperature 0. Its answer is upper-cased; confidence = the least certain token, or 0 when it holds a character the field doesn't allow. When oMLX doesn't answer, the main model reads the field. Every other field goes to the main model, which cuts the crop to its writing, resizes it to 48 px high and runs it. Greedy CTC decoding picks only the characters the field allows (digits field → 0–9 and space). Confidence = the least certain character | `MODEL_INPUT_HEIGHT_PX = 48`, `MIN_COMB_DIVIDERS = 2`, `BORDER_ZONE_PX = 10`, `MAX_ANSWER_TOKENS = 48`, `REQUEST_TIMEOUT_MS = 30000` |
-| 11 | Check | `services/fieldFormats.ts`, `imaging/strikeThrough.ts`, `ocr/textNormalisation.ts` | Strips a label the model read by mistake, checks HKID check digit, digit counts, real and recent dates. Repairs a date whose "/" was read as "1" only when exactly one repair gives a real date | `RECENT_DATE_MAX_AGE_MONTHS = 6` |
+| 11 | Check | `services/fieldFormats.ts`, `services/commonFormats.ts`, `utils/patternMask.ts`, `imaging/strikeThrough.ts`, `ocr/textNormalisation.ts` | Strips a label the model read by mistake, then checks the field's common format or form format (pattern, digit counts, date window). Every date field must hold a real date. Repairs a date whose "/" was read as "1" only when exactly one repair gives a real date | Date window per form format |
 | 12 | Status | `formProcessing.ts` `readWrittenField`, `ocr/fieldReaders.ts` | `confirmed` only if the value is not empty, confidence ≥ threshold, no format problem and no line through the writing. Otherwise `review` | `OCR_CONFIDENCE_THRESHOLD = 0.85` |
 
 Other behaviour worth knowing:
 
 - **Formats that follow a tick box.** A field can take its format from a choice field (a document
   number is an HKID only when "HKID Card" is ticked). Reading such a field waits for its choice.
-  The format applies only when exactly one option is ticked (`resolveFormat`).
+  The format applies only when exactly one option is ticked (`resolveFormat`), which also looks up
+  a form format in the template's `formats`.
 - **Values are never changed silently.** A value that fails its format check is returned as read
   (only tidied: spaces removed, HKID brackets added) with a `formatProblem`, and always goes to
   `review`. A guessed date repair is flagged `guessedDateSeparators`.
+- **Templates saved before form formats** kept `hkid`, `digits` and `recentDate` on each field.
+  `services/legacyFormats.ts` upgrades them as they are read: HKID and digits without lengths
+  become common (`hkid`, `digitsOnly`), digits with lengths become a shared form format per pair
+  of lengths, and recent date becomes a 6-month, no-future date window.
+  Saving the template writes the new shape.
 - **Crossed-out writing.** A long thin line through writing may be a correction. The field goes
   to `review`, because a person must check the correction was the signer's.
 - **Streaming.** `prepareExtraction` does stages 1–6 and returns the pages and pending fields
@@ -253,7 +274,8 @@ storage and name every file by version (see [section 8](#8-training-the-reading-
 
 All types are in `src/schemas.ts`, with zod schemas for anything that crosses a boundary.
 
-- **`Template`**: `id`, `name`, `pages` (sizes of the normalised blank pages), `fields`.
+- **`Template`**: `id`, `name`, `pages` (sizes of the normalised blank pages), `formats` (the
+  form's own named rules, see [two kinds of format](#2-building-a-template-from-a-blank-form)), `fields`.
   Each `TemplateField` has `key` (camelCase, unique), `label`, `fieldType`
   (`text | number | date | choice | signature`), `pageIndex`, `box` (pixels on the normalised
   page), `options` (choice fields only) and an optional `format`.
@@ -400,7 +422,7 @@ had writing:
 | `label` | The value the reviewer confirmed, **exactly as written on the paper** (same case, same characters), with runs of spaces collapsed to one. Not the tidied value: HKID brackets and repaired dates are added by the format check, not written by the customer |
 | `modelText`, `confidence`, `status` | What the model read, so you can measure corrections |
 | `wasCorrected` | Whether the reviewer changed the value |
-| `form`, `templateId`, `templateVersion`, `key`, `fieldType`, `formatKind` | For per-form and per-field-type scoring |
+| `form`, `templateId`, `templateVersion`, `key`, `fieldType`, `formatKind` (the common format name, or `pattern`, `digits` or `dateWindow`) | For per-form and per-field-type scoring |
 | `scanSha256` | Hash of the uploaded file: groups crops by scan and guards the golden set |
 | `modelVersion` | Which model read it |
 | `source` | `"production"` (generated crops say `"synthetic"`) |

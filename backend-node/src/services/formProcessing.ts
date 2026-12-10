@@ -33,6 +33,8 @@ import type {
   FieldFormat,
   FieldStatus,
   FixedFieldFormat,
+  FormatRule,
+  FormFormat,
   PageSize,
   PendingField,
   ResultPage,
@@ -276,6 +278,7 @@ export const prepareExtraction = async (
       }
       return prepared;
     };
+    const formFormatsById = new Map(template.formats.map((format) => [format.id, format]));
     // Blank and signature fields need no model, so they are reported without waiting in line.
     const preparedWrittenFields = alignedFields
       .filter(({ field }) => field.fieldType !== 'choice')
@@ -295,7 +298,7 @@ export const prepareExtraction = async (
         const field = await readWrittenField(preparedField, {
           reader,
           today,
-          format: await resolveFormat(format, choiceReadings),
+          format: await resolveFormat(format, { choiceReadings, formFormatsById }),
         });
         reportFieldRead(field);
         return { templateIndex, field };
@@ -386,13 +389,25 @@ const keepFailureHandled = <Result>(work: Promise<Result>): Promise<Result> => {
   return work;
 };
 
+type FormatSources = {
+  choiceReadings: ReadonlyMap<string, Promise<ChoiceReading>>;
+  formFormatsById: ReadonlyMap<string, FormFormat>;
+};
+
+/** A common format is its own rule; a form format is looked up in the template's formats. */
+const toFormatRule = (
+  format: FixedFieldFormat | undefined,
+  formFormatsById: ReadonlyMap<string, FormFormat>,
+): FormatRule | undefined =>
+  format?.kind === 'form' ? formFormatsById.get(format.formFormatId) : format;
+
 /** A format that follows a choice applies only when exactly one of its options is ticked. */
 const resolveFormat = async (
   format: FieldFormat | undefined,
-  choiceReadings: ReadonlyMap<string, Promise<ChoiceReading>>,
-): Promise<FixedFieldFormat | undefined> => {
+  { choiceReadings, formFormatsById }: FormatSources,
+): Promise<FormatRule | undefined> => {
   if (format?.kind !== 'followsChoice') {
-    return format;
+    return toFormatRule(format, formFormatsById);
   }
   const choiceReading = choiceReadings.get(format.choiceFieldId);
   if (choiceReading === undefined) {
@@ -402,7 +417,7 @@ const resolveFormat = async (
   if (onlyTickedOptionId === undefined || otherTickedOptionIds.length > 0) {
     return undefined;
   }
-  return format.formatsByOption[onlyTickedOptionId];
+  return toFormatRule(format.formatsByOption[onlyTickedOptionId], formFormatsById);
 };
 
 /** A choice is read from its tick boxes; every other field from its own box. */
@@ -561,7 +576,7 @@ const readWrittenField = async (
     today,
     format,
   }: Pick<FieldSources, 'reader' | 'today'> & {
-    format: FixedFieldFormat | undefined;
+    format: FormatRule | undefined;
   },
 ): Promise<ExtractedField> => {
   const formattedField = { fieldType: field.fieldType, format };

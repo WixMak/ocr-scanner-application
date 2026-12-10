@@ -2,13 +2,20 @@ import { CircleCheck } from 'lucide-react';
 import { useState, type SubmitEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { getDraftImageUrl, getTemplateImageUrl } from '../../api/formScannerApi';
-import type { PageSize, Template, TemplateDraft, TemplateField } from '../../api/schemas';
+import type {
+  FormFormat,
+  PageSize,
+  Template,
+  TemplateDraft,
+  TemplateField,
+} from '../../api/schemas';
 import { ErrorAlert } from '../../components/ErrorAlert';
 import { useSaveTemplate, type SaveTemplateTarget } from '../../hooks/useTemplateQueries';
 import { formatTime } from '../../utils/formatDateTime';
 import { pageAt } from '../../utils/pages';
 import { toImageSize } from './boxGeometry';
 import { FieldEditorPanel } from './FieldEditorPanel';
+import { FormFormatsEditor } from './FormFormatsEditor';
 import { TemplateEditorToolbar, TEMPLATE_NAME_INPUT_ID } from './TemplateEditorToolbar';
 import { TemplateErrorSummary } from './TemplateErrorSummary';
 import { TemplatePreview } from './TemplatePreview';
@@ -24,11 +31,12 @@ type EditorStartingPoint = {
   pages: PageSize[];
   name: string;
   fields: TemplateField[];
+  formFormats: FormFormat[];
   target: SaveTemplateTarget;
 };
 
 const NO_KEY_PROBLEMS = new Map<string, never>();
-const NO_FIELD_IDS = new Set<string>();
+const NO_FORM_FORMAT_PROBLEMS = new Map<string, never>();
 
 const describeSource = (source: EditorSource): EditorStartingPoint => {
   if (source.kind === 'draft') {
@@ -38,6 +46,7 @@ const describeSource = (source: EditorSource): EditorStartingPoint => {
       pages: draft.pages,
       name: '',
       fields: draft.fields,
+      formFormats: [],
       target: { kind: 'draft', draftId: draft.draftId },
     };
   }
@@ -47,6 +56,7 @@ const describeSource = (source: EditorSource): EditorStartingPoint => {
     pages: template.pages,
     name: template.name,
     fields: template.fields,
+    formFormats: template.formats,
     target: { kind: 'saved', templateId: template.id },
   };
 };
@@ -59,10 +69,10 @@ export const TemplateEditor = ({ source }: { source: EditorSource }) => {
   const [target, setTarget] = useState(startingPoint.target);
   const [hasTriedSaving, setHasTriedSaving] = useState(false);
   const [failedSaveAttempts, setFailedSaveAttempts] = useState(0);
-  const editor = useFieldEditor(startingPoint.fields);
+  const editor = useFieldEditor(startingPoint.fields, startingPoint.formFormats);
   const saveTemplate = useSaveTemplate();
 
-  const validation = validateTemplate(name, editor.fields);
+  const validation = validateTemplate(name, editor.fields, editor.formFormats);
   const shouldShowProblems = hasTriedSaving && !isTemplateValid(validation);
 
   const handleSubmit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -73,7 +83,10 @@ export const TemplateEditor = ({ source }: { source: EditorSource }) => {
       return;
     }
     saveTemplate.mutate(
-      { target, input: { name: name.trim(), fields: editor.fields } },
+      {
+        target,
+        input: { name: name.trim(), formats: editor.formFormats, fields: editor.fields },
+      },
       { onSuccess: (template) => setTarget({ kind: 'saved', templateId: template.id }) },
     );
   };
@@ -101,6 +114,7 @@ export const TemplateEditor = ({ source }: { source: EditorSource }) => {
           key={failedSaveAttempts}
           validation={validation}
           fields={editor.fields}
+          formFormats={editor.formFormats}
           nameInputId={TEMPLATE_NAME_INPUT_ID}
           onShowField={editor.actions.select}
         />
@@ -120,9 +134,7 @@ export const TemplateEditor = ({ source }: { source: EditorSource }) => {
         <FieldEditorPanel
           fields={editor.fields}
           keyProblems={hasTriedSaving ? validation.keyProblems : NO_KEY_PROBLEMS}
-          digitLengthProblemFieldIds={
-            hasTriedSaving ? validation.digitLengthProblemFieldIds : NO_FIELD_IDS
-          }
+          formFormats={editor.formFormats}
           selectedFieldId={editor.selectedFieldId}
           addedFieldId={editor.addedFieldId}
           pages={pages}
@@ -130,6 +142,12 @@ export const TemplateEditor = ({ source }: { source: EditorSource }) => {
           actions={editor.actions}
         />
       </div>
+      <FormFormatsEditor
+        formFormats={editor.formFormats}
+        problems={hasTriedSaving ? validation.formFormatProblems : NO_FORM_FORMAT_PROBLEMS}
+        addedFormFormatId={editor.addedFormFormatId}
+        actions={editor.formFormatActions}
+      />
     </form>
   );
 };

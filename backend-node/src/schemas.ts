@@ -5,12 +5,58 @@ export const FIELD_KEY_MAX_LENGTH = 64;
 export const FIELD_LABEL_MAX_LENGTH = 200;
 export const TEMPLATE_NAME_MAX_LENGTH = 120;
 const ID_MAX_LENGTH = 64;
+export const FORMAT_NAME_MAX_LENGTH = 120;
+export const FORMAT_PATTERN_MAX_LENGTH = 64;
+/** A pattern is written without spaces, as gaps the reader leaves between characters are removed. */
+export const FORMAT_PATTERN_PATTERN = /^\S+$/;
 
 export const FIELD_TYPES = ['text', 'number', 'date', 'choice', 'signature'] as const;
 export const FIELD_STATUSES = ['confirmed', 'review', 'empty'] as const;
 
+/** Built-in formats with one rule for every form, picked by name. */
+export const COMMON_FORMAT_NAMES = [
+  'digitsOnly',
+  'bankNo',
+  'branchNo',
+  'hkid',
+  'idNumber',
+  'empfId',
+  'empfIdEmployer',
+  'empfIdMember',
+  'accountNumber',
+  'email',
+  'hkPhoneNumber',
+  'cnPhoneNumber',
+  'phoneNumber',
+  'referenceNumber',
+  'chineseName',
+  'englishName',
+  'awdId',
+  'isceeNo',
+] as const;
+
+/** Formats a template defines for its own fields, with the rules set for that form. */
+export const FORM_FORMAT_KINDS = ['pattern', 'digits', 'dateWindow'] as const;
+
 export const FORMAT_PROBLEMS = [
+  'invalidBankNo',
+  'invalidBranchNo',
   'invalidHkid',
+  'invalidIdNumber',
+  'invalidEmpfId',
+  'invalidEmpfIdEmployer',
+  'invalidEmpfIdMember',
+  'invalidAccountNumber',
+  'invalidEmail',
+  'invalidHkPhoneNumber',
+  'invalidCnPhoneNumber',
+  'invalidPhoneNumber',
+  'invalidReferenceNumber',
+  'invalidChineseName',
+  'invalidEnglishName',
+  'invalidAwdId',
+  'invalidIsceeNo',
+  'patternMismatch',
   'notDigits',
   'tooFewDigits',
   'tooManyDigits',
@@ -22,20 +68,20 @@ export const FORMAT_PROBLEMS = [
 
 export const fieldTypeSchema = z.enum(FIELD_TYPES);
 export const fieldStatusSchema = z.enum(FIELD_STATUSES);
+export const commonFormatNameSchema = z.enum(COMMON_FORMAT_NAMES);
 
-const hkidFormatSchema = z.object({ kind: z.literal('hkid') });
-const digitsFormatSchema = z.object({
-  kind: z.literal('digits'),
-  minLength: z.number().int().positive().optional(),
-  maxLength: z.number().int().positive().optional(),
-});
-const recentDateFormatSchema = z.object({ kind: z.literal('recentDate') });
+const idSchema = z.string().min(1).max(ID_MAX_LENGTH);
 
-/** What a field's value must look like; a value that does not is sent for review, never changed. */
+const commonFormatSchema = z.object({ kind: z.literal('common'), name: commonFormatNameSchema });
+const formFormatReferenceSchema = z.object({ kind: z.literal('form'), formFormatId: idSchema });
+
+/**
+ * What a field's value must look like: a common format, or one of its template's own formats.
+ * A value that does not fit is sent for review, never changed.
+ */
 export const fixedFieldFormatSchema = z.discriminatedUnion('kind', [
-  hkidFormatSchema,
-  digitsFormatSchema,
-  recentDateFormatSchema,
+  commonFormatSchema,
+  formFormatReferenceSchema,
 ]);
 
 /**
@@ -44,28 +90,90 @@ export const fixedFieldFormatSchema = z.discriminatedUnion('kind', [
  * and choices with no option or several ticked, leave the value unchecked.
  */
 export const fieldFormatSchema = z.discriminatedUnion('kind', [
-  hkidFormatSchema,
-  digitsFormatSchema,
-  recentDateFormatSchema,
+  commonFormatSchema,
+  formFormatReferenceSchema,
   z.object({
     kind: z.literal('followsChoice'),
-    choiceFieldId: z.string().min(1).max(ID_MAX_LENGTH),
+    choiceFieldId: idSchema,
     formatsByOption: z.record(z.string(), fixedFieldFormatSchema),
   }),
 ]);
 
+const formFormatBase = {
+  id: idSchema,
+  name: z.string().trim().min(1).max(FORMAT_NAME_MAX_LENGTH),
+};
+
+/** A form's own format, which its fields refer to by id so that several can share one rule. */
+export const formFormatSchema = z.discriminatedUnion('kind', [
+  z.object({
+    ...formFormatBase,
+    kind: z.literal('pattern'),
+    pattern: z.string().regex(FORMAT_PATTERN_PATTERN).max(FORMAT_PATTERN_MAX_LENGTH),
+  }),
+  z.object({
+    ...formFormatBase,
+    kind: z.literal('digits'),
+    minLength: z.number().int().positive().optional(),
+    maxLength: z.number().int().positive().optional(),
+  }),
+  z.object({
+    ...formFormatBase,
+    kind: z.literal('dateWindow'),
+    /** Left out for no limit on how old the date may be. */
+    maxAgeMonths: z.number().int().positive().optional(),
+    allowsFutureDates: z.boolean(),
+  }),
+]);
+
+export type CommonFormatName = z.infer<typeof commonFormatNameSchema>;
+export type CommonFormat = z.infer<typeof commonFormatSchema>;
 export type FixedFieldFormat = z.infer<typeof fixedFieldFormatSchema>;
 export type FieldFormat = z.infer<typeof fieldFormatSchema>;
-export type FixedFieldFormatKind = FixedFieldFormat['kind'];
+export type FormFormat = z.infer<typeof formFormatSchema>;
+export type FormFormatKind = FormFormat['kind'];
+/** The rule a value is checked against once its field's format is looked up. */
+export type FormatRule = CommonFormat | FormFormat;
 
-/** Which fixed formats suit which field types; choice and signature fields have no value. */
-export const FORMATS_BY_FIELD_TYPE: Readonly<Record<FieldType, readonly FixedFieldFormatKind[]>> = {
-  text: ['hkid', 'digits'],
-  number: ['digits'],
-  date: ['recentDate'],
+const DIGIT_ONLY_COMMON_FORMATS = [
+  'digitsOnly',
+  'bankNo',
+  'branchNo',
+  'empfId',
+  'empfIdEmployer',
+  'empfIdMember',
+  'accountNumber',
+  'hkPhoneNumber',
+  'cnPhoneNumber',
+  'phoneNumber',
+  'isceeNo',
+] as const satisfies readonly CommonFormatName[];
+
+/** Which common formats suit which field types; choice and signature fields have no value. */
+export const COMMON_FORMATS_BY_FIELD_TYPE: Readonly<
+  Record<FieldType, readonly CommonFormatName[]>
+> = {
+  text: COMMON_FORMAT_NAMES,
+  number: DIGIT_ONLY_COMMON_FORMATS,
+  date: [],
   choice: [],
   signature: [],
 };
+
+/** Which kinds of form format suit which field types. */
+export const FORM_FORMAT_KINDS_BY_FIELD_TYPE: Readonly<
+  Record<FieldType, readonly FormFormatKind[]>
+> = {
+  text: ['pattern', 'digits'],
+  number: ['pattern', 'digits'],
+  date: ['dateWindow'],
+  choice: [],
+  signature: [],
+};
+
+const canHaveFormat = (fieldType: FieldType): boolean =>
+  COMMON_FORMATS_BY_FIELD_TYPE[fieldType].length > 0 ||
+  FORM_FORMAT_KINDS_BY_FIELD_TYPE[fieldType].length > 0;
 
 export const boundingBoxSchema = z.object({
   x: z.number().int().nonnegative(),
@@ -105,18 +213,17 @@ export const templateFieldSchema = z
       context.addIssue({ code: 'custom', message: 'Only choice fields can have options' });
     }
     fixedFormatsOf(field.format).forEach((format) => {
-      if (!FORMATS_BY_FIELD_TYPE[field.fieldType].includes(format.kind)) {
+      const suitsType =
+        format.kind !== 'common' ||
+        COMMON_FORMATS_BY_FIELD_TYPE[field.fieldType].includes(format.name);
+      if (!suitsType) {
         context.addIssue({
           code: 'custom',
-          message: `A ${field.fieldType} field cannot have the ${format.kind} format`,
+          message: `A ${field.fieldType} field cannot have the ${format.name} format`,
         });
       }
-      if (format.kind === 'digits' && hasLengthsTheWrongWayRound(format)) {
-        context.addIssue({ code: 'custom', message: 'The minimum length is above the maximum' });
-      }
     });
-    const canHaveFormat = FORMATS_BY_FIELD_TYPE[field.fieldType].length > 0;
-    if (field.format?.kind === 'followsChoice' && !canHaveFormat) {
+    if (field.format?.kind === 'followsChoice' && !canHaveFormat(field.fieldType)) {
       context.addIssue({
         code: 'custom',
         message: `A ${field.fieldType} field cannot have a format that follows a choice`,
@@ -140,6 +247,12 @@ const hasLengthsTheWrongWayRound = ({
   maxLength?: number;
 }): boolean => minLength !== undefined && maxLength !== undefined && minLength > maxLength;
 
+const hasDigitLengthsInOrder = (formats: readonly FormFormat[]): boolean =>
+  formats.every((format) => format.kind !== 'digits' || !hasLengthsTheWrongWayRound(format));
+
+const hasUniqueIds = (formats: readonly FormFormat[]): boolean =>
+  new Set(formats.map((format) => format.id)).size === formats.length;
+
 const hasUniqueKeys = (fields: readonly { key: string }[]): boolean =>
   new Set(fields.map((field) => field.key)).size === fields.length;
 
@@ -154,21 +267,62 @@ const followsOnlyChoiceFields = (fields: readonly TemplateField[]): boolean => {
   );
 };
 
+/** A field can only use a form format of its own template, of a kind that suits its type. */
+const checkFormFormatReferences = (
+  { fields, formats = [] }: { fields: readonly TemplateField[]; formats?: readonly FormFormat[] },
+  context: z.RefinementCtx,
+): void => {
+  const formatsById = new Map(formats.map((format) => [format.id, format]));
+  fields.forEach((field) => {
+    fixedFormatsOf(field.format).forEach((format) => {
+      if (format.kind !== 'form') {
+        return;
+      }
+      const formFormat = formatsById.get(format.formFormatId);
+      if (formFormat === undefined) {
+        context.addIssue({
+          code: 'custom',
+          message: `${field.key} uses a format that is not one of this template's formats`,
+        });
+        return;
+      }
+      if (!FORM_FORMAT_KINDS_BY_FIELD_TYPE[field.fieldType].includes(formFormat.kind)) {
+        context.addIssue({
+          code: 'custom',
+          message: `A ${field.fieldType} field cannot have the ${formFormat.kind} format`,
+        });
+      }
+    });
+  });
+};
+
 const templateFieldsInputShape = {
   name: z.string().min(1).max(TEMPLATE_NAME_MAX_LENGTH),
+  /** Left out by callers from before form formats, for a template without any. */
+  formats: z
+    .array(formFormatSchema)
+    .refine(hasUniqueIds, 'Format ids must be unique')
+    .refine(hasDigitLengthsInOrder, 'The minimum length is above the maximum')
+    .optional(),
   fields: z
     .array(templateFieldSchema)
     .refine(hasUniqueKeys, 'Field keys must be unique')
     .refine(followsOnlyChoiceFields, 'A format can only follow a choice field of this template'),
 };
 
-export const templateCreateSchema = z.object({ ...templateFieldsInputShape, draftId: z.string() });
-export const templateUpdateSchema = z.object(templateFieldsInputShape);
+export const templateCreateSchema = z
+  .object({ ...templateFieldsInputShape, draftId: z.string() })
+  .superRefine(checkFormFormatReferences);
+export const templateUpdateSchema = z
+  .object(templateFieldsInputShape)
+  .superRefine(checkFormFormatReferences);
 
 export const templateSchema = z.object({
   id: z.string(),
   name: z.string(),
   pages: z.array(pageSizeSchema),
+  /** Templates saved before form formats had none. */
+  formats: z.array(formFormatSchema).default([]),
   fields: z.array(templateFieldSchema),
   createdAt: z.iso.datetime({ offset: true }),
   updatedAt: z.iso.datetime({ offset: true }),

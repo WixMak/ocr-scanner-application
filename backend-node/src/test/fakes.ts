@@ -12,7 +12,7 @@ import type {
   BoundingBox,
   FieldStatus,
   FieldType,
-  FixedFieldFormat,
+  FormatRule,
   HeadResult,
   TickState,
 } from '../schemas.js';
@@ -54,7 +54,7 @@ export type FakeFieldReader = FieldValueReader & {
   fieldTypes: FieldType[];
   crops: Raster[];
   linesKeptCrops: Raster[];
-  formats: (FixedFieldFormat | undefined)[];
+  formats: (FormatRule | undefined)[];
   combFieldAnswers: (boolean | undefined)[];
 };
 
