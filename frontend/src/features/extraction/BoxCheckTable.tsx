@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { BoxCheckSummary } from './BoxCheckSummary';
-import { isReadFieldView, signatureStateKey, type ResultFieldView } from './extractionView';
+import { isReadFieldView, type ResultFieldView } from './extractionView';
+import { FieldValueRead } from './FieldValueRead';
 
 type BoxCheckTableProps = {
   fieldViews: ResultFieldView[];
@@ -12,16 +13,6 @@ type BoxCheckTableProps = {
 /** Each field's value as read beside what the box classifier saw, to compare the two. */
 export const BoxCheckTable = ({ fieldViews, labelledBy, formatConfidence }: BoxCheckTableProps) => {
   const { t } = useTranslation('extraction');
-
-  const renderValueRead = (field: ResultFieldView) => {
-    if (!isReadFieldView(field)) {
-      return t('common:fieldStatus.reading');
-    }
-    if (field.fieldType === 'signature') {
-      return t(signatureStateKey(field));
-    }
-    return field.value || t('result.noValue');
-  };
 
   const renderBoxCheck = (field: ResultFieldView) => {
     if (!isReadFieldView(field)) {
@@ -47,7 +38,9 @@ export const BoxCheckTable = ({ fieldViews, labelledBy, formatConfidence }: BoxC
             {fieldViews.map((field) => (
               <tr key={field.fieldId}>
                 <th scope="row">{field.label || field.key}</th>
-                <td>{renderValueRead(field)}</td>
+                <td>
+                  <FieldValueRead field={field} />
+                </td>
                 <td>{renderBoxCheck(field)}</td>
               </tr>
             ))}

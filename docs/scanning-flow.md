@@ -96,6 +96,7 @@ flowchart TD
     J -->|no| K[status empty]
     J -->|signature| L[confirmed if signed, else empty<br/>value never read]
     J -->|yes| M[Paddle read, allowed characters per format<br/>comb fields: oMLX comb model when set<br/>combCells.ts, paddleRecognition.ts, omlxRecognition.ts]
+    M -.->|Paddle only| W[Find lines of writing: detection model<br/>else blank form's ruled lines; read line by line<br/>paddleDetection.ts, textLines.ts, writingLines.ts]
     M --> N[Format check + strike-through check<br/>fieldFormats.ts, strikeThrough.ts]
     N --> O[status confirmed or review]
   end
@@ -124,7 +125,7 @@ Stage by stage:
 | 7 | Crop + erase | `imaging/ink.ts` `eraseFormPrint` | Crops the box + 8 px and whitens the blank form's print. Along printed lines only the scanned line is erased, so writing that touches or crosses a line survives | `FIELD_CROP_MARGIN_PX = 8`, `PRINTED_INK_MARGIN_PX = 4` |
 | 8 | Empty / signature | `imaging/ink.ts` `hasWritingLeft` | No writing left → `empty`, the model is not called. Signatures report only signed or not | — |
 | 9 | Tick boxes | `imaging/ink.ts` `hasAddedInk` | Compares each option's box with the blank form. 0 ticked → `empty`, 1 → `confirmed`, more than 1 → `review`. Value = the ticked options' labels | `MIN_ADDED_INK_PER_CHARACTER_AREA = 0.01` |
-| 10 | Read | `ocr/paddleRecognition.ts`, `ocr/omlxRecognition.ts`, `imaging/writingBox.ts`, `ocr/allowedCharacters.ts`, `imaging/combCells.ts`, `ocr/fieldReaders.ts` | Picks the model: a field is a comb when the blank form prints at least 2 cell walls inside its box (full walls or ticks rising from the base line). Comb fields that are not dates go to the oMLX comb model when `OCR_COMB_OMLX_*` is set: the erased crop as a PNG, prompt `OCR:`, temperature 0. Its answer is upper-cased; confidence = the least certain token, or 0 when it holds a character the field doesn't allow. When oMLX doesn't answer, the main model reads the field. Every other field goes to the main model, which cuts the crop to its writing, resizes it to 48 px high and runs it. Greedy CTC decoding picks only the characters the field allows (digits field → 0–9 and space). Confidence = the least certain character | `MODEL_INPUT_HEIGHT_PX = 48`, `MIN_COMB_DIVIDERS = 2`, `BORDER_ZONE_PX = 10`, `MAX_ANSWER_TOKENS = 48`, `REQUEST_TIMEOUT_MS = 30000` |
+| 10 | Read | `ocr/paddleRecognition.ts`, `ocr/omlxRecognition.ts`, `imaging/writingBox.ts`, `ocr/allowedCharacters.ts`, `imaging/combCells.ts`, `ocr/fieldReaders.ts` | Picks the model: a field is a comb when the blank form prints at least 2 cell walls inside its box (full walls or ticks rising from the base line). Comb fields that are not dates go to the oMLX comb model when `OCR_COMB_OMLX_*` is set: the erased crop as a PNG, prompt `OCR:`, temperature 0. Its answer is upper-cased; confidence = the least certain token, or 0 when it holds a character the field doesn't allow. When oMLX doesn't answer, the main model reads the field. Every other field goes to the main model. A field with several lines of writing is read one line at a time, joined by spaces. The lines come from the detection model (`ocr/paddleDetection.ts`, `ocr/textLines.ts`): it runs on the erased crop at its own size rounded to multiples of 32 px, and its text regions are grouped into lines where their rows overlap by half; a short mark narrower than it is tall (a bracket, a tick) is not a line of its own. When the model is missing, fails or finds no text, the lines are the rows between the blank form's lines across the field (`imaging/writingLines.ts`). Each blob of writing goes with the line nearest its middle. The model cuts each line to its writing, resizes it to 48 px high and runs it. Greedy CTC decoding picks only the characters the field allows (digits field → 0–9 and space). Confidence = the least certain line's least certain character; a written line read as nothing gives 0. The lines used are returned as `writingLines` (see [section 6](#6-data-contract)) | `MODEL_INPUT_HEIGHT_PX = 48`, `MIN_COMB_DIVIDERS = 2`, `BORDER_ZONE_PX = 10`, `MAX_ANSWER_TOKENS = 48`, `REQUEST_TIMEOUT_MS = 30000`, detection: `TEXT_THRESHOLD = 0.3`, `MIN_REGION_SCORE = 0.6`, `UNCLIP_RATIO = 1.5`, `SAME_LINE_OVERLAP_SHARE = 0.5`, `STRAY_MARK_HEIGHT_SHARE = 0.6`, ruled lines: `MIN_WRITING_LINE_HEIGHT_PX = 20` |
 | 11 | Check | `services/fieldFormats.ts`, `imaging/strikeThrough.ts`, `ocr/textNormalisation.ts` | Strips a label the model read by mistake, checks HKID check digit, digit counts, real and recent dates. Repairs a date whose "/" was read as "1" only when exactly one repair gives a real date | `RECENT_DATE_MAX_AGE_MONTHS = 6` |
 | 12 | Status | `formProcessing.ts` `readWrittenField`, `ocr/fieldReaders.ts` | `confirmed` only if the value is not empty, confidence ≥ threshold, no format problem and no line through the writing. Otherwise `review` | `OCR_CONFIDENCE_THRESHOLD = 0.85` |
 
@@ -191,8 +192,8 @@ How the bar is drawn:
 | `src/api/*` (Fastify routes, multipart, NDJSON stream) | HTTP | Your app's routes or job handlers. Call `prepareExtraction` / `readFields` directly. If your UI shows values as they arrive, keep the event shape `step`… → `started` → `step`… → `field`… → `finished` / `failed` |
 | `src/services/templateStore.ts` | Template JSON + blank PNGs on disk | Your database and object storage. The flow needs `template` (validated with `templateSchema`) and `blankPages: Raster[]` (decode the stored PNGs with `decodeImage`). Validate templates with the zod schemas whenever you load them |
 | `src/config.ts` (`OCR_*` env vars, `.env`) | Settings | Your app's config. Only the settings in [section 5](#5-dependencies-models-and-settings) are used |
-| `src/api/dependencies.ts` | Wires readers, aligner, detector | Your app's composition root. Create the Paddle reader **once** per process; it keeps one ONNX session per model |
-| `src/server.ts` warm-up | Loads the model and starts workers at boot | Call `warmUpModels` and `fieldAligner.start()` at startup so the first form isn't slow |
+| `src/api/dependencies.ts` | Wires readers, aligner, detector | Your app's composition root. Create the Paddle reader **once** per process; it keeps one ONNX session per model, the text detection model included. Field values are read with `createValuePaddleEngine` (recognition + detection); template labels with `createPaddleEngine` (recognition only) |
+| `src/server.ts` warm-up | Loads the models and starts workers at boot | Call `warmUpModels` and `fieldAligner.start()` at startup so the first form isn't slow. Warm-up loads the detection model too |
 
 **Watch out for:**
 
@@ -231,7 +232,17 @@ curl -LO https://raw.githubusercontent.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr
 ```
 
 The model and its dictionary always go together: the loader checks the dictionary has one entry
-per model class (`PaddleDictionaryMismatchError`). In production, store models in versioned
+per model class (`PaddleDictionaryMismatchError`).
+
+The **PP-OCRv6 small** text detection model, which finds the lines of writing in a field, goes in
+the same folder. Export it from the POC, which checks the ONNX file against PyTorch:
+
+```sh
+paddle_training/.venv/bin/python -m paddle_training export-detection v6-small-det \
+    ~/ocr-form-scanner/backend-node/models/paddle PP-OCRv6_small_det
+```
+
+Without it, fields are split into lines by the blank form's ruled lines only. In production, store models in versioned
 storage and name every file by version (see [section 8](#8-training-the-reading-model)).
 
 **Settings the flow uses:**
@@ -240,6 +251,7 @@ storage and name every file by version (see [section 8](#8-training-the-reading-
 |---|---|---|
 | `OCR_PADDLE_MODEL_PATH` | `models/paddle/PP-OCRv6_medium_rec.onnx` | Reads handwriting, and labels when building templates |
 | `OCR_PADDLE_DICTIONARY_PATH` | `models/paddle/ppocrv6_dict.txt` | That model's characters |
+| `OCR_PADDLE_DETECTION_MODEL_PATH` | `models/paddle/PP-OCRv6_small_det.onnx` | Finds the lines of writing in each field. Without the file, the blank form's ruled lines are used |
 | `OCR_COMB_OMLX_URL` | not set | oMLX server that reads comb fields (one box per character). Not set: the main model reads them. Set this and the model id, or neither |
 | `OCR_COMB_OMLX_MODEL` | not set | The comb model's oMLX model id |
 | `OCR_COMB_OMLX_API_KEY` | not set | oMLX API key, when the server asks for one |
@@ -261,14 +273,23 @@ All types are in `src/schemas.ts`, with zod schemas for anything that crosses a 
   field: `value`, `status` (`confirmed | review | empty`), `confidence`, `formatProblem`,
   `readings` (what the model read, before tidying: `engine`, `model`, `text`, `confidence`, and
   `fellBackFrom` when the comb model didn't answer), `cropImageDataUrl`, `readDurationMs`, and
-  `boxCheck` when the box classifier loaded. Also `pages` (each aligned page and `isAligned`) and
-  `durationMs`.
+  `boxCheck` when the box classifier loaded, and `writingLines` when the Paddle model read the
+  value. Also `pages` (each aligned page and `isAligned`) and `durationMs`.
 - **`boxCheck`** is what the box classifier (`ocr/boxClassifier.ts`, model in
   `OCR_BOX_CLASSIFIER_MODEL_DIR`) saw on the lined-up page: for a written field its state
   (`empty | normal | struck | slash`) and script (`digits | english | chinese | mixed`), for a
   choice each option's tick (`empty | ticked | cancelled`), each with a confidence. It is shown for
   comparison only and changes no value or status. The v5 model was trained on tight comb and line
   boxes, so on whole-cell boxes its state is often wrong. Leave it out of a port unless you need it.
+- **`writingLines`** is how the Paddle reader split the field's crop into lines: `source`
+  (`detection` = the detection model's lines, `ruledLines` = the model found no text so the blank
+  form's ruled lines were used, `none` = neither, read as one line), `cropWidth` / `cropHeight`
+  (the size of `cropImageDataUrl`), `textRegions` (where the model found text: `top`, `bottom`,
+  `left`, `right` in crop pixels) and `lines` (`top`, `bottom` of each line it was given). The
+  reader reads only lines with writing in them, so `lines` can hold more lines than it read. It
+  is shown for checking (the **Line detection** button beside the extracted values) and changes
+  no value or status. Comb fields read by the oMLX model, tick boxes, signatures and empty fields
+  have none. Leave it out of a port unless you need it.
 - **Steps**: `prepareExtraction` and `readFields` call `onStep` with `straightening`,
   `matchingPages`, `liningUp`, `checkingBoxes` and `readingFields` as each starts.
   See [what the progress bar shows](#31-what-the-progress-bar-shows).
@@ -482,8 +503,11 @@ If any rule fails, keep the current model and look at why before next week.
   phone photo of bent paper (DDA-Sample-1) still leaves comb dividers at the far end of long
   fields. Full-page flattening was prototyped but is **not** in the flow. Decide on it once real
   scanner scans of folded or creased forms are available.
-- **One line per field.** The reader reads one line. A box with two written lines (the DDA name
-  box: English over Chinese) loses one of them.
+- **Several lines per field.** A box with two written lines (the DDA name box: English over
+  Chinese) is read line by line and joined with a space. Without the detection model, lines come
+  only from the blank form's ruled lines, so two lines written in a box ruled for one are still
+  read as one. The detection model has not yet been scored on the reading set: run
+  `score-reading` with and without it before relying on it.
 - **Common misreads.** A "/" read as "1" in dates (repaired when unambiguous, sent to review) and
   digit-for-digit swaps. Low confidence sends most of them to review.
 - **Field detection** is rule-based. Unusual layouts need boxes added by hand in the template

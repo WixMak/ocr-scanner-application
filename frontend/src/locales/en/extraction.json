@@ -107,6 +107,26 @@
       "cancelled": "Ticked, then scribbled over"
     }
   },
+  "writingLines": {
+    "heading": "Line detection (doesn't change the result)",
+    "toggle": "Line detection",
+    "legend": "Each crop is what was read. Shaded, numbered bands are the lines read one at a time. Outlined boxes are where the detection model found text.",
+    "columns": {
+      "field": "Field",
+      "valueRead": "Value read",
+      "linesFound": "Lines found"
+    },
+    "sources": {
+      "detection": "Lines from the detection model.",
+      "ruledLines": "The detection model found no text, so the blank form's ruled lines were used.",
+      "none": "No lines found, so the field was read as one line."
+    },
+    "counts": "{{lines}}, {{textAreas}}.",
+    "lineCount_one": "{{count}} line",
+    "lineCount_other": "{{count}} lines",
+    "textAreaCount_one": "{{count}} text area",
+    "textAreaCount_other": "{{count}} text areas"
+  },
   "json": {
     "heading": "JSON output",
     "copy": "Copy JSON",

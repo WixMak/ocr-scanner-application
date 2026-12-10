@@ -129,6 +129,26 @@ export const boxCheckSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
+export const WRITING_LINE_SOURCES = ['detection', 'ruledLines', 'none'] as const;
+
+const cropRowsSchema = z.object({
+  top: z.number().int().nonnegative(),
+  bottom: z.number().int().nonnegative(),
+});
+const cropAreaSchema = cropRowsSchema.extend({
+  left: z.number().int().nonnegative(),
+  right: z.number().int().nonnegative(),
+});
+
+/** How the reader found the lines of writing in a field's crop. It is shown for checking and changes nothing. */
+export const writingLinesSchema = z.object({
+  source: z.enum(WRITING_LINE_SOURCES),
+  cropWidth: z.number().int().positive(),
+  cropHeight: z.number().int().positive(),
+  textRegions: z.array(cropAreaSchema),
+  lines: z.array(cropRowsSchema),
+});
+
 export const extractedFieldSchema = z.object({
   fieldId: z.string(),
   key: z.string(),
@@ -144,6 +164,7 @@ export const extractedFieldSchema = z.object({
   readings: z.array(engineReadingSchema),
   readDurationMs: z.number().int().nonnegative(),
   boxCheck: boxCheckSchema.optional(),
+  writingLines: writingLinesSchema.optional(),
 });
 
 export const straighteningPreviewSchema = z.object({
@@ -234,6 +255,7 @@ export type TemplateSummary = z.infer<typeof templateSummarySchema>;
 export type ExtractedField = z.infer<typeof extractedFieldSchema>;
 export type EngineReading = z.infer<typeof engineReadingSchema>;
 export type BoxCheck = z.infer<typeof boxCheckSchema>;
+export type WritingLines = z.infer<typeof writingLinesSchema>;
 export type ExtractionStep = (typeof EXTRACTION_STEPS)[number];
 export type ResultPage = z.infer<typeof resultPageSchema>;
 export type StraighteningPreview = z.infer<typeof straighteningPreviewSchema>;

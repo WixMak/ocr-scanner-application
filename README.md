@@ -84,6 +84,7 @@ Set these as environment variables or in `backend/.env`:
 |---|---|---|
 | `OCR_PADDLE_MODEL_PATH` | `backend-node/models/paddle/PP-OCRv6_medium_rec.onnx` | PaddleOCR recognition model that reads labels and filled-in values |
 | `OCR_PADDLE_DICTIONARY_PATH` | `backend-node/models/paddle/ppocrv6_dict.txt` | The character dictionary that model was trained with |
+| `OCR_PADDLE_DETECTION_MODEL_PATH` | `backend-node/models/paddle/PP-OCRv6_small_det.onnx` | PaddleOCR text detection model that finds the lines of writing in each field, so a field written on several lines is read line by line. Without the file, the blank form's ruled lines decide the lines |
 | `OCR_COMB_OMLX_URL` | not set | Base URL of an oMLX server, such as `http://127.0.0.1:8765`, whose model reads comb fields (one box per character). When not set, the PaddleOCR model above reads them. Set this and `OCR_COMB_OMLX_MODEL`, or neither |
 | `OCR_COMB_OMLX_MODEL` | not set | The oMLX model id of the comb model, such as `paddleocr-vl-empf-2026-12-07.1` |
 | `OCR_COMB_OMLX_API_KEY` | not set | The oMLX API key, when the server asks for one |

@@ -1,6 +1,7 @@
 import { ERROR_CODES, PaddleModelUnavailableError } from '../errors.js';
-import { createRaster } from '../imaging/raster.js';
+import { createRaster, type Raster } from '../imaging/raster.js';
 import { WRITING_MARGIN_PX } from '../imaging/writingBox.js';
+import type { DetectedWritingLines, WritingLineFinder } from './paddleDetection.js';
 import {
   MIN_MODEL_INPUT_WIDTH_PX,
   MODEL_INPUT_HEIGHT_PX,
@@ -237,6 +238,7 @@ describe('createPaddleRecognitionEngine', () => {
       text: '24',
       confidence: expect.closeTo(0.9, 5),
       durationMs: expect.any(Number),
+      writingLines: { source: 'none', cropWidth: 96, cropHeight: 48, textRegions: [], lines: [] },
     });
     expect(inputs[0]?.width).toBe(MIN_MODEL_INPUT_WIDTH_PX);
     expect(requestedPaths).toEqual([MODEL_PATHS]);
@@ -275,12 +277,177 @@ describe('createPaddleRecognitionEngine', () => {
     );
   });
 
+  describe('a field ruled for two lines', () => {
+    const BANDS = [
+      { top: 0, bottom: 50 },
+      { top: 50, bottom: 100 },
+    ];
+    const FIRST_LINE_ROWS = { top: 15, bottom: 40 };
+    const SECOND_LINE_ROWS = { top: 65, bottom: 90 };
+    const FIRST_LINE_WIDTH = 300;
+    const SECOND_LINE_WIDTH = 150;
+
+    const writeLine = (crop: Raster, rows: { top: number; bottom: number }, width: number) => {
+      for (let row = rows.top; row < rows.bottom; row += 1) {
+        crop.data.fill(BLACK, row * crop.width * 3, (row * crop.width + width) * 3);
+      }
+    };
+
+    const twoLineCrop = ({ isSecondLineWritten = true } = {}): Raster => {
+      const crop = createRaster(600, 100, 3, WHITE);
+      writeLine(crop, FIRST_LINE_ROWS, FIRST_LINE_WIDTH);
+      if (isSecondLineWritten) {
+        writeLine(crop, SECOND_LINE_ROWS, SECOND_LINE_WIDTH);
+      }
+      return crop;
+    };
+
+    /** A recognizer reading each line in turn as the next of the given step probabilities. */
+    const lineByLineReading = (
+      lines: ClassProbabilities[],
+      findWritingLines?: WritingLineFinder,
+    ) => {
+      const inputs: ModelInput[] = [];
+      const engine = createPaddleRecognitionEngine({
+        ...MODEL_PATHS,
+        loadRecognizer: async () => ({
+          characters: CHARACTERS,
+          model: {
+            classify: async (input) => {
+              inputs.push(input);
+              return lines[inputs.length - 1] ?? stepsOf([]);
+            },
+          },
+        }),
+        findWritingLines,
+      });
+      return { engine, inputs };
+    };
+
+    const TEXT_REGIONS = [
+      { top: 12, bottom: 43, left: 0, right: 304 },
+      { top: 62, bottom: 93, left: 0, right: 154 },
+    ];
+    const DETECTED_TWO_LINES: DetectedWritingLines = { textRegions: TEXT_REGIONS, lines: BANDS };
+    const NOTHING_DETECTED: DetectedWritingLines = { textRegions: [], lines: [] };
+    const TWO_LINE_CROP_SIZE = { cropWidth: 600, cropHeight: 100 };
+
+    const widthAtModelHeight = (writingWidth: number, rows: { top: number; bottom: number }) =>
+      Math.ceil(
+        (MODEL_INPUT_HEIGHT_PX * (writingWidth + WRITING_MARGIN_PX)) /
+          (rows.bottom - rows.top + 2 * WRITING_MARGIN_PX),
+      );
+
+    it('reads each line on its own and joins them with a space', async () => {
+      const { engine, inputs } = lineByLineReading([stepsOf([[2, 0.9]]), stepsOf([[3, 0.8]])]);
+
+      const reading = await engine.read(twoLineCrop(), { writingLineBands: BANDS });
+
+      expect(reading).toMatchObject({ text: '2 4', confidence: expect.closeTo(0.8, 5) });
+      expect(inputs.map(({ width }) => width)).toEqual([
+        widthAtModelHeight(FIRST_LINE_WIDTH, FIRST_LINE_ROWS),
+        Math.max(widthAtModelHeight(SECOND_LINE_WIDTH, SECOND_LINE_ROWS), MIN_MODEL_INPUT_WIDTH_PX),
+      ]);
+    });
+
+    it('reads only the line written in when the other is empty', async () => {
+      const { engine, inputs } = lineByLineReading([stepsOf([[2, 0.9]])]);
+
+      const reading = await engine.read(twoLineCrop({ isSecondLineWritten: false }), {
+        writingLineBands: BANDS,
+      });
+
+      expect(reading).toMatchObject({ text: '2', confidence: expect.closeTo(0.9, 5) });
+      expect(inputs).toHaveLength(1);
+    });
+
+    it('keeps the other line but gives no confidence when a written line reads as nothing', async () => {
+      const { engine } = lineByLineReading([stepsOf([[2, 0.9]]), stepsOf([[0, 0.99]])]);
+
+      const reading = await engine.read(twoLineCrop(), { writingLineBands: BANDS });
+
+      expect(reading).toMatchObject({ text: '2', confidence: 0 });
+    });
+
+    it('reads nothing, with no confidence, when neither line reads as anything', async () => {
+      const { engine } = lineByLineReading([stepsOf([[0, 0.99]]), stepsOf([[0, 0.99]])]);
+
+      const reading = await engine.read(twoLineCrop(), { writingLineBands: BANDS });
+
+      expect(reading).toMatchObject({ text: '', confidence: 0 });
+    });
+
+    it('reads the lines the detection model finds instead of the ruled ones', async () => {
+      const { engine, inputs } = lineByLineReading(
+        [stepsOf([[2, 0.9]]), stepsOf([[3, 0.8]])],
+        async () => DETECTED_TWO_LINES,
+      );
+
+      const reading = await engine.read(twoLineCrop(), {
+        writingLineBands: [{ top: 0, bottom: 100 }],
+      });
+
+      expect(reading.text).toBe('2 4');
+      expect(inputs).toHaveLength(2);
+      expect(reading.writingLines).toEqual({
+        source: 'detection',
+        ...TWO_LINE_CROP_SIZE,
+        textRegions: TEXT_REGIONS,
+        lines: BANDS,
+      });
+    });
+
+    it('falls back to the ruled lines when the detection model finds none', async () => {
+      const { engine, inputs } = lineByLineReading(
+        [stepsOf([[2, 0.9]]), stepsOf([[3, 0.8]])],
+        async () => NOTHING_DETECTED,
+      );
+
+      const reading = await engine.read(twoLineCrop(), { writingLineBands: BANDS });
+
+      expect(reading.text).toBe('2 4');
+      expect(inputs).toHaveLength(2);
+      expect(reading.writingLines).toEqual({
+        source: 'ruledLines',
+        ...TWO_LINE_CROP_SIZE,
+        textRegions: [],
+        lines: BANDS,
+      });
+    });
+
+    it('reads the whole crop and says no lines were found without either kind of line', async () => {
+      const { engine, inputs } = lineByLineReading([stepsOf([[2, 0.9]])], async () => NOTHING_DETECTED);
+
+      const reading = await engine.read(twoLineCrop());
+
+      expect(inputs).toHaveLength(1);
+      expect(reading.writingLines).toEqual({
+        source: 'none',
+        ...TWO_LINE_CROP_SIZE,
+        textRegions: [],
+        lines: [],
+      });
+    });
+
+    it('reads the whole crop as one line when the detection model finds one', async () => {
+      const { engine, inputs } = lineByLineReading([stepsOf([[2, 0.9]])], async () => ({
+        textRegions: [{ top: 12, bottom: 93, left: 0, right: 304 }],
+        lines: [{ top: 0, bottom: 100 }],
+      }));
+
+      await engine.read(twoLineCrop(), { writingLineBands: BANDS });
+
+      expect(inputs).toHaveLength(1);
+    });
+  });
+
   it('reads nothing from an empty crop without running the model', async () => {
     const { engine, inputs } = recognizerReading(stepsOf([[2, 0.9]]));
 
     const reading = await engine.read(createRaster(0, 0, 3));
 
     expect(reading).toMatchObject({ text: '', confidence: 0 });
+    expect(reading).not.toHaveProperty('writingLines');
     expect(inputs).toEqual([]);
   });
 

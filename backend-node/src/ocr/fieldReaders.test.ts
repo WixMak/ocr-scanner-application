@@ -41,6 +41,19 @@ describe('createSingleEngineFieldReader', () => {
     expect(freeTextField?.allowedCharacters).toBeUndefined();
   });
 
+  it('tells the engine which rows of the crop hold each line of writing', async () => {
+    const engine = createFakeCropReader({ name: 'paddle', text: 'Chan', confidence: 0.92 });
+    const reader = createSingleEngineFieldReader({ engine, confidenceThreshold: THRESHOLD });
+    const writingLineBands = [
+      { top: 0, bottom: 20 },
+      { top: 20, bottom: 40 },
+    ];
+
+    await reader.readField(CROP, 'text', { writingLineBands });
+
+    expect(engine.readOptions[0]?.writingLineBands).toEqual(writingLineBands);
+  });
+
   it.each([
     ['an unsure value', '024', 0.4],
     ['an empty value', '', 0.99],

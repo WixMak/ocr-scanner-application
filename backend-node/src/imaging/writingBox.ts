@@ -1,4 +1,8 @@
-import { findLabelledComponents, type ComponentStats } from './components.js';
+import {
+  findLabelledComponents,
+  type ComponentStats,
+  type LabelledComponents,
+} from './components.js';
 import { cv } from './openCv.js';
 import { toGrayscale } from './page.js';
 import { sliceRaster, toMat, withMatScope, type Raster } from './raster.js';
@@ -11,7 +15,7 @@ import { sliceRaster, toMat, withMatScope, type Raster } from './raster.js';
 // the writing is looked for, stay in the crop.
 const WRITING_INK_LEVEL = 220;
 const MAX_VALUE = 255;
-const MIN_WRITING_BLOB_AREA_PX = 25;
+export const MIN_WRITING_BLOB_AREA_PX = 25;
 const NEAR_WRITING_PX = 12;
 export const WRITING_MARGIN_PX = 8;
 
@@ -37,7 +41,8 @@ const isNear = (mark: Edges, writing: Edges): boolean =>
   mark.top < writing.bottom + NEAR_WRITING_PX &&
   mark.bottom > writing.top - NEAR_WRITING_PX;
 
-const findDarkBlobs = (image: Raster): ComponentStats[] =>
+/** Blobs of pixels dark enough to be writing, with each pixel's blob; the first entry is the background. */
+export const findDarkComponents = (image: Raster): LabelledComponents =>
   withMatScope((track) => {
     const dark = track(new cv.Mat());
     cv.threshold(
@@ -47,8 +52,10 @@ const findDarkBlobs = (image: Raster): ComponentStats[] =>
       MAX_VALUE,
       cv.THRESH_BINARY_INV,
     );
-    return findLabelledComponents(dark, track).stats.slice(1);
+    return findLabelledComponents(dark, track);
   });
+
+const findDarkBlobs = (image: Raster): ComponentStats[] => findDarkComponents(image).stats.slice(1);
 
 /**
  * The box around the writing in a crop whose print is erased, or undefined when there is none.

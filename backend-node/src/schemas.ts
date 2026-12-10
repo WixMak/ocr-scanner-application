@@ -222,6 +222,27 @@ export type BoxCheck =
   | { kind: 'written'; state: HeadResult<BoxState>; script: HeadResult<BoxScript> }
   | { kind: 'choice'; options: { optionId: string; label: string; tick: HeadResult<TickState> }[] };
 
+/** Which lines the reader split a field into: the detection model's, the blank form's ruled lines, or none. */
+export type WritingLineSource = 'detection' | 'ruledLines' | 'none';
+
+/** An area of a field's crop in crop pixels; bottom and right are exclusive. */
+export type CropArea = { top: number; bottom: number; left: number; right: number };
+
+/** Rows of a field's crop; bottom is exclusive. */
+export type CropRows = { top: number; bottom: number };
+
+/** How the reader found the lines of writing in a field. It is shown for checking and changes nothing. */
+export type WritingLines = {
+  source: WritingLineSource;
+  /** The size of the crop the lines were found in, which is the field's `cropImageDataUrl`. */
+  cropWidth: number;
+  cropHeight: number;
+  /** Where the detection model found text; empty when it did not run or found none. */
+  textRegions: CropArea[];
+  /** The rows of each line the reader was given, top to bottom. */
+  lines: CropRows[];
+};
+
 export type ExtractedField = {
   fieldId: string;
   key: string;
@@ -240,6 +261,8 @@ export type ExtractedField = {
   readDurationMs: number;
   /** Left out when the box classifier could not be loaded. */
   boxCheck?: BoxCheck;
+  /** Left out when the field was not read by the PaddleOCR model, such as a comb, tick box or signature. */
+  writingLines?: WritingLines;
 };
 
 /** A field still to be read: where it is on the form, without a value yet. */

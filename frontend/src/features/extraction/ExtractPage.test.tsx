@@ -316,6 +316,52 @@ describe('ExtractPage', () => {
     expect(screen.queryByRole('button', { name: 'Box check' })).not.toBeInTheDocument();
   });
 
+  it('shows how the lines of writing were found in place of the values, only when asked', async () => {
+    mockExtractionBackend();
+    const { user } = await renderAndExtract();
+    const lineDetectionButton = await screen.findByRole('button', { name: 'Line detection' });
+
+    expect(lineDetectionButton).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(lineDetectionButton);
+
+    expect(lineDetectionButton).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('textbox', { name: '电话 Phone' })).not.toBeInTheDocument();
+    const table = screen.getByRole('table', { name: "Line detection (doesn't change the result)" });
+    expect(within(table).getByRole('img', { name: 'Area read for 姓名 Full Name' })).toHaveAttribute(
+      'src',
+      NAME_CROP_IMAGE_DATA_URL,
+    );
+    expect(within(table).getByText('2 lines, 3 text areas.')).toBeInTheDocument();
+
+    await user.click(lineDetectionButton);
+
+    expect(screen.queryByRole('table', { name: /Line detection/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '电话 Phone' })).toHaveValue('9123 4567');
+  });
+
+  it('shows one check at a time, switching straight from the box check to line detection', async () => {
+    mockExtractionBackend();
+    const { user } = await renderAndExtract();
+
+    await user.click(await screen.findByRole('button', { name: 'Box check' }));
+    await user.click(screen.getByRole('button', { name: 'Line detection' }));
+
+    expect(screen.getByRole('button', { name: 'Box check' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('table', { name: /Box check/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('table', { name: /Line detection/ })).toBeInTheDocument();
+  });
+
+  it('has no line detection button when no field was split into lines', async () => {
+    const fieldsWithoutLines = extractionResult.fields.map((field) => ({ ...field, writingLines: undefined }));
+    mockExtractionBackend(streamResult({ ...extractionResult, fields: fieldsWithoutLines }));
+
+    await renderAndExtract();
+
+    expect(await screen.findByRole('button', { name: 'Box check' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Line detection' })).not.toBeInTheDocument();
+  });
+
   it('says when the comb model did not answer and another model read the value', async () => {
     const [nameField, ...otherFields] = extractionResult.fields;
     if (!nameField) {
