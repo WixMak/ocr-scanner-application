@@ -1,9 +1,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { inProcessFieldAligner } from '../src/imaging/fieldAlignmentPool.js';
-import { buildTemplateDraft } from '../src/services/formProcessing.js';
-import { TemplateStore } from '../src/services/templateStore.js';
-import type { Template } from '../src/schemas.js';
+import { inProcessFieldAligner } from '../src/fields/fieldAlignmentPool.js';
+import { buildTemplateDraft } from '../src/flows/formProcessing.js';
+import { TemplateStore } from '../src/templates/templateStore.js';
+import type { Template } from '../src/shared/schemas.js';
 import {
   createFakeCropReader,
   createFakeFieldDetector,

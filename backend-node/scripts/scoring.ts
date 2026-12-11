@@ -1,9 +1,9 @@
-import type { CropReader } from '../src/ocr/types.js';
-import type { TemplateField } from '../src/schemas.js';
-import { scoreDetection, type DetectionScore } from '../src/services/evaluation.js';
-import { openCvFieldDetector } from '../src/services/fieldDetection.js';
-import { detectTemplateFields } from '../src/services/formProcessing.js';
-import { TemplateStore } from '../src/services/templateStore.js';
+import type { CropReader } from '../src/reading/types.js';
+import type { TemplateField } from '../src/shared/schemas.js';
+import { scoreDetection, type DetectionScore } from '../src/scoring/evaluation.js';
+import { openCvFieldDetector } from '../src/templates/fieldDetection.js';
+import { detectTemplateFields } from '../src/flows/formProcessing.js';
+import { TemplateStore } from '../src/templates/templateStore.js';
 
 export type TemplateScore = {
   templateId: string;

@@ -1,4 +1,4 @@
-import { alignmentTaskSchema } from '../../imaging/fieldAlignmentMessages.js';
+import { alignmentTaskSchema } from '../../fields/fieldAlignmentMessages.js';
 
 /** A task for an area starting at this x makes the crashing test worker crash. */
 export const CRASHING_AREA_X = 999;

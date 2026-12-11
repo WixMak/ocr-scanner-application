@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { AppDependencies } from '../api/dependencies.js';
-import { createApp } from '../app.js';
-import { readSettings } from '../config.js';
-import { inProcessFieldAligner } from '../imaging/fieldAlignmentPool.js';
-import { TemplateStore } from '../services/templateStore.js';
+import { createApp } from '../app/app.js';
+import { readSettings } from '../app/config.js';
+import { inProcessFieldAligner } from '../fields/fieldAlignmentPool.js';
+import { TemplateStore } from '../templates/templateStore.js';
 import {
   createFakeBoxClassifier,
   createFakeCropReader,
@@ -14,7 +14,7 @@ import {
   createFakeFieldReader,
 } from './fakes.js';
 import { NAME_ANSWER_BOX } from './forms.js';
-import { createDetectedSlot } from '../services/fieldDetection.js';
+import { createDetectedSlot } from '../templates/fieldDetection.js';
 
 /** A temporary data folder for one test, removed again by `cleanUp`. */
 export const createTempDataDir = (): { dataDir: string; cleanUp: () => void } => {

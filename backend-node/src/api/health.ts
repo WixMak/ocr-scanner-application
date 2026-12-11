@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { HealthStatus } from '../schemas.js';
+import type { HealthStatus } from '../shared/schemas.js';
 import type { AppDependencies } from './dependencies.js';
 
 export const registerHealthRoutes = (

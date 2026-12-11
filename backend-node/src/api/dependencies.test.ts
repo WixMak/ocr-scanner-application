@@ -1,13 +1,13 @@
 import { jest } from '@jest/globals';
-import { readSettings } from '../config.js';
-import { createRaster } from '../imaging/raster.js';
-import { OMLX_COMB_ENGINE_NAME } from '../ocr/omlxRecognition.js';
-import type { DetectionModel } from '../ocr/paddleDetection.js';
+import { readSettings } from '../app/config.js';
+import { createRaster } from '../shared/raster.js';
+import { OMLX_COMB_ENGINE_NAME } from '../reading/omlxRecognition.js';
+import type { DetectionModel } from '../reading/paddleDetection.js';
 import {
   PADDLE_ENGINE_NAME,
   type PaddleModelPaths,
   type PaddleRecognizer,
-} from '../ocr/paddleRecognition.js';
+} from '../reading/paddleRecognition.js';
 import { createTempDataDir } from '../test/testApp.js';
 import {
   createDefaultDependencies,

@@ -1,19 +1,19 @@
-import { getSettings, type Settings } from '../config.js';
-import { createWorkerFieldAligner, type FieldAligner } from '../imaging/fieldAlignmentPool.js';
-import { createBoxClassifier, type BoxClassifier } from '../ocr/boxClassifier.js';
-import { loadBoxClassifierModel } from '../ocr/boxClassifierModel.js';
-import { createCombRoutedFieldReader, createSingleEngineFieldReader } from '../ocr/fieldReaders.js';
-import { createOmlxRecognitionEngine, type OmlxConnection } from '../ocr/omlxRecognition.js';
-import { createWritingLineFinder, type DetectionModel } from '../ocr/paddleDetection.js';
-import { loadPaddleDetector, loadPaddleRecognizer } from '../ocr/paddleModel.js';
+import { getSettings, type Settings } from '../app/config.js';
+import { createWorkerFieldAligner, type FieldAligner } from '../fields/fieldAlignmentPool.js';
+import { createBoxClassifier, type BoxClassifier } from '../boxChecks/boxClassifier.js';
+import { loadBoxClassifierModel } from '../boxChecks/boxClassifierModel.js';
+import { createCombRoutedFieldReader, createSingleEngineFieldReader } from '../reading/fieldReaders.js';
+import { createOmlxRecognitionEngine, type OmlxConnection } from '../reading/omlxRecognition.js';
+import { createWritingLineFinder, type DetectionModel } from '../reading/paddleDetection.js';
+import { loadPaddleDetector, loadPaddleRecognizer } from '../reading/paddleModel.js';
 import {
   createPaddleRecognitionEngine,
   type PaddleModelPaths,
   type PaddleRecognizer,
-} from '../ocr/paddleRecognition.js';
-import type { CropReader, FieldValueReader } from '../ocr/types.js';
-import { openCvFieldDetector, type BlankFormFieldDetector } from '../services/fieldDetection.js';
-import { TemplateStore } from '../services/templateStore.js';
+} from '../reading/paddleRecognition.js';
+import type { CropReader, FieldValueReader } from '../reading/types.js';
+import { openCvFieldDetector, type BlankFormFieldDetector } from '../templates/fieldDetection.js';
+import { TemplateStore } from '../templates/templateStore.js';
 
 type LoadRecognizer = (paths: PaddleModelPaths) => Promise<PaddleRecognizer>;
 type LoadDetector = (modelPath: string) => Promise<DetectionModel>;

@@ -1,10 +1,10 @@
 import { createReadStream } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { HTTP_STATUS } from '../errors.js';
-import { loadPageImages } from '../imaging/page.js';
-import { templateCreateSchema, templateUpdateSchema } from '../schemas.js';
-import { buildTemplateDraft } from '../services/formProcessing.js';
+import { HTTP_STATUS } from '../shared/errors.js';
+import { loadPageImages } from '../pages/page.js';
+import { templateCreateSchema, templateUpdateSchema } from '../shared/schemas.js';
+import { buildTemplateDraft } from '../flows/formProcessing.js';
 import type { AppDependencies } from './dependencies.js';
 import { pageIndexSchema, parseRequest, readMultipartForm, requireUpload } from './requests.js';
 

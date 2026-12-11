@@ -9,10 +9,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp, { type OverlayOptions } from 'sharp';
-import { getSettings } from '../src/config.js';
-import { cv } from '../src/imaging/openCv.js';
-import { NORMALISED_PAGE_WIDTH } from '../src/imaging/page.js';
-import { fromMat, toMat, withMatScope, type Raster } from '../src/imaging/raster.js';
+import { getSettings } from '../src/app/config.js';
+import { cv } from '../src/shared/openCv.js';
+import { NORMALISED_PAGE_WIDTH } from '../src/pages/page.js';
+import { fromMat, toMat, withMatScope, type Raster } from '../src/shared/raster.js';
 import {
   FontNotInstalledError,
   HANDWRITING_FONTS,

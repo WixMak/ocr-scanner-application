@@ -1,5 +1,5 @@
 import { parentPort } from 'node:worker_threads';
-import { runAlignmentTask, type WorkerReply } from '../../imaging/fieldAlignmentMessages.js';
+import { runAlignmentTask, type WorkerReply } from '../../fields/fieldAlignmentMessages.js';
 import { isCrashingTask } from './workerBehaviour.js';
 
 if (parentPort === null) {

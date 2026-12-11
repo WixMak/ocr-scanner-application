@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { inProcessFieldAligner } from '../src/imaging/fieldAlignmentPool.js';
-import { loadPageImages } from '../src/imaging/page.js';
-import type { Raster } from '../src/imaging/raster.js';
-import type { FieldType, Template } from '../src/schemas.js';
-import { buildTemplateDraft } from '../src/services/formProcessing.js';
-import { TemplateStore } from '../src/services/templateStore.js';
+import { inProcessFieldAligner } from '../src/fields/fieldAlignmentPool.js';
+import { loadPageImages } from '../src/pages/page.js';
+import type { Raster } from '../src/shared/raster.js';
+import type { FieldType, Template } from '../src/shared/schemas.js';
+import { buildTemplateDraft } from '../src/flows/formProcessing.js';
+import { TemplateStore } from '../src/templates/templateStore.js';
 import { createFakeCropReader, createFakeFieldDetector } from '../src/test/fakes.js';
 import { encodeImage, makeBlankForm, writeOnForm } from '../src/test/forms.js';
 import { createTempDataDir, nameSlot } from '../src/test/testApp.js';

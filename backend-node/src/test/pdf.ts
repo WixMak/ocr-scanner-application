@@ -1,6 +1,6 @@
 import * as mupdf from 'mupdf';
-import { PDF_RENDER_DPI, POINTS_PER_INCH, encodePng } from '../imaging/page.js';
-import type { Raster } from '../imaging/raster.js';
+import { PDF_RENDER_DPI, POINTS_PER_INCH, encodePng } from '../pages/page.js';
+import type { Raster } from '../shared/raster.js';
 
 const A4_MEDIA_BOX: [number, number, number, number] = [0, 0, 595, 842];
 const NO_ROTATION = 0;
