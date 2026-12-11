@@ -1,15 +1,15 @@
 import { setImmediate as nextEventLoopTurn } from 'node:timers/promises';
 import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { AppError, ERROR_CODES, HTTP_STATUS } from '../errors.js';
-import { loadPageImages } from '../imaging/page.js';
-import type { Raster } from '../imaging/raster.js';
-import type { ErrorResponse, ExtractionEvent } from '../schemas.js';
+import { AppError, ERROR_CODES, HTTP_STATUS } from '../shared/errors.js';
+import { loadPageImages } from '../pages/page.js';
+import type { Raster } from '../shared/raster.js';
+import type { ErrorResponse, ExtractionEvent } from '../shared/schemas.js';
 import {
   extractFormValues,
   prepareExtraction,
   type ExtractionSources,
-} from '../services/formProcessing.js';
+} from '../flows/formProcessing.js';
 import type { AppDependencies } from './dependencies.js';
 import { createEventStream, NDJSON_CONTENT_TYPE, type EventStream } from './eventStream.js';
 import { parseRequest, readMultipartForm, requireUpload } from './requests.js';

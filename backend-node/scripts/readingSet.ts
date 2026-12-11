@@ -1,15 +1,15 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
-import type { FieldAligner } from '../src/imaging/fieldAlignmentPool.js';
-import { loadPageImages } from '../src/imaging/page.js';
-import type { FieldValueReader } from '../src/ocr/types.js';
-import { extractFormValues } from '../src/services/formProcessing.js';
+import type { FieldAligner } from '../src/fields/fieldAlignmentPool.js';
+import { loadPageImages } from '../src/pages/page.js';
+import type { FieldValueReader } from '../src/reading/types.js';
+import { extractFormValues } from '../src/flows/formProcessing.js';
 import {
   scoreFieldReading,
   type FieldReadingScore,
-} from '../src/services/readingEvaluation.js';
-import type { TemplateStore } from '../src/services/templateStore.js';
+} from '../src/scoring/readingEvaluation.js';
+import type { TemplateStore } from '../src/templates/templateStore.js';
 
 const ANSWER_FILE_EXTENSION = '.json';
 

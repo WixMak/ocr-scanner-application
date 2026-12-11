@@ -1,13 +1,13 @@
-import { BoxClassifierUnavailableError } from '../errors.js';
-import type { Raster, RowRange } from '../imaging/raster.js';
-import type { BoxClassifier, WrittenBoxCheck } from '../ocr/boxClassifier.js';
+import { BoxClassifierUnavailableError } from '../shared/errors.js';
+import type { Raster, RowRange } from '../shared/raster.js';
+import type { BoxClassifier, WrittenBoxCheck } from '../boxChecks/boxClassifier.js';
 import type {
   CropReader,
   FieldReading,
   FieldValueReader,
   ReadCropOptions,
   Reading,
-} from '../ocr/types.js';
+} from '../reading/types.js';
 import type {
   BoundingBox,
   FieldStatus,
@@ -16,8 +16,8 @@ import type {
   HeadResult,
   TickState,
   WritingLines,
-} from '../schemas.js';
-import type { BlankFormFieldDetector, DetectedSlot } from '../services/fieldDetection.js';
+} from '../shared/schemas.js';
+import type { BlankFormFieldDetector, DetectedSlot } from '../templates/fieldDetection.js';
 
 export const createFakeFieldDetector = (slots: DetectedSlot[]): BlankFormFieldDetector => ({
   detectFields: () => slots,

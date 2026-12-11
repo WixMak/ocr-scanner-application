@@ -1,6 +1,6 @@
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { FileTooLargeError } from '../errors.js';
+import { FileTooLargeError } from '../shared/errors.js';
 
 export const UPLOAD_FIELD_NAME = 'file';
 

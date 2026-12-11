@@ -1,7 +1,7 @@
 import type { Mat } from '@techstark/opencv-js';
 import sharp from 'sharp';
-import { cv } from '../imaging/openCv.js';
-import { NORMALISED_PAGE_WIDTH, encodePng } from '../imaging/page.js';
+import { cv } from '../shared/openCv.js';
+import { NORMALISED_PAGE_WIDTH, encodePng } from '../pages/page.js';
 import {
   createRaster,
   fromMat,
@@ -9,8 +9,8 @@ import {
   withMatScope,
   type Raster,
   type TrackMat,
-} from '../imaging/raster.js';
-import type { BoundingBox } from '../schemas.js';
+} from '../shared/raster.js';
+import type { BoundingBox } from '../shared/schemas.js';
 
 export const PAGE_HEIGHT = 1200;
 export const WHITE_LEVEL = 255;

@@ -17,8 +17,8 @@ export default {
   collectCoverageFrom: [
     'src/**/*.ts',
     '!src/**/*.test.ts',
-    '!src/server.ts',
-    '!src/imaging/fieldAlignmentWorker.ts',
+    '!src/app/server.ts',
+    '!src/fields/fieldAlignmentWorker.ts',
     '!src/test/**',
   ],
 };

@@ -26,14 +26,14 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import dayjs from 'dayjs';
 import { createDefaultDependencies } from '../src/api/dependencies.js';
-import { getSettings } from '../src/config.js';
+import { getSettings } from '../src/app/config.js';
 import {
   describeReadBy,
   summariseReadings,
   summariseReadingsByFieldType,
   type FieldReadingScore,
   type ReadingSummary,
-} from '../src/services/readingEvaluation.js';
+} from '../src/scoring/readingEvaluation.js';
 import {
   InvalidReadingCaseError,
   NoReadingCasesError,

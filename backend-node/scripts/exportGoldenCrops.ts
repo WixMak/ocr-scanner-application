@@ -22,7 +22,7 @@
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createDefaultDependencies } from '../src/api/dependencies.js';
-import { getSettings } from '../src/config.js';
+import { getSettings } from '../src/app/config.js';
 import {
   GOLDEN_ROWS_FILE,
   GoldenSetFolderNotEmptyError,

@@ -1,5 +1,5 @@
 import { parentPort } from 'node:worker_threads';
-import type { WorkerReply } from '../../imaging/fieldAlignmentMessages.js';
+import type { WorkerReply } from '../../fields/fieldAlignmentMessages.js';
 
 if (parentPort === null) {
   throw new Error('unexpectedReplyWorker must run as a worker thread');

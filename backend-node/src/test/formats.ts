@@ -1,4 +1,4 @@
-import type { CommonFormat, CommonFormatName, FormFormat } from '../schemas.js';
+import type { CommonFormat, CommonFormatName, FormFormat } from '../shared/schemas.js';
 
 type DigitsFormFormat = Extract<FormFormat, { kind: 'digits' }>;
 type PatternFormFormat = Extract<FormFormat, { kind: 'pattern' }>;
